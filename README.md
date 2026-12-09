@@ -75,8 +75,8 @@ En `chrome://extensions`, presiona **Quitar** en la tarjeta de WAnalisis. Esto b
 
 `npm run package` imprime la huella SHA-256 del ZIP, y el resultado es reproducible: el mismo código siempre da la misma huella. Quien reciba el archivo puede compararla para confirmar que no fue modificado:
 
-- Windows: `certutil -hashfile wanalisis-extension-v2.4.1.zip SHA256`
-- Mac o Linux: `shasum -a 256 wanalisis-extension-v2.4.1.zip`
+- Windows: `certutil -hashfile wanalisis-extension-v2.4.2.zip SHA256`
+- Mac o Linux: `shasum -a 256 wanalisis-extension-v2.4.2.zip`
 
 ## Uso
 
@@ -87,7 +87,7 @@ En `chrome://extensions`, presiona **Quitar** en la tarjeta de WAnalisis. Esto b
    - **Periodo:** todo el historial, desde una fecha, o solo lo nuevo desde tu última exportación.
 3. En **Filtros**:
    - **Incluir grupos:** apágalo para dejar fuera todos los grupos.
-   - **Último mensaje:** exporta solo los chats con actividad reciente (último día, semana, mes, 3 meses) o desde una **fecha específica** elegida en el calendario.
+   - **Último mensaje:** exporta solo los chats con actividad reciente (último día, semana, mes, 3 meses) o desde una **fecha específica** elegida en el calendario, y de ellos solo los mensajes dentro de ese rango. Por ejemplo, "Último día" exporta solo los mensajes de las últimas 24 horas. Una nota bajo Periodo indica desde qué fecha se exportará.
 4. Ajusta la selección a mano con la búsqueda o con Todos, Personas, Grupos y Archivados.
 5. Si necesitas más control, abre **Configuración avanzada** (fila al final de Configuración o ícono de ajustes arriba a la derecha).
 6. Haz clic en **Exportar N chats**. El panel muestra avance, mensajes por segundo y tiempo restante. También aparece un indicador pequeño dentro de WhatsApp Web.
@@ -101,9 +101,9 @@ Cada opción tiene un ícono de información (ⓘ): pasa el mouse o haz clic sob
 | --- | --- | --- |
 | Configuración | Idioma | Inglés (por defecto) o español. Cambia el panel, el indicador en WhatsApp Web y los textos legibles de la exportación. |
 | Configuración | Formato | JSON (por defecto), TXT (transcripción compacta) y CSV (tabla). Puedes elegir varios. |
-| Configuración | Periodo | Qué mensajes se exportan de cada chat: todo el historial, desde una fecha, o solo lo nuevo desde la última exportación completa. |
+| Configuración | Periodo | Qué mensajes se exportan de cada chat: todo el historial, desde una fecha, o solo lo nuevo desde la última exportación completa. En "Solo lo nuevo", un chat que no estaba en la exportación anterior se exporta desde la fecha de esa exportación. |
 | Filtros | Incluir grupos | Encendido: chats individuales y grupos. Apagado: solo chats individuales. |
-| Filtros | Último mensaje | Fecha del último mensaje enviado o recibido en cada conversación. Solo entran los chats cuyo último mensaje cae en el rango: último día, semana (7 días), mes (30 días), 3 meses (90 días) o desde una fecha específica. No recorta los mensajes de cada chat; para eso está **Periodo**. |
+| Filtros | Último mensaje | Fecha del último mensaje enviado o recibido en cada conversación. Solo entran los chats con actividad en el rango (último día, semana de 7 días, mes de 30 días, 3 meses de 90 días o desde una fecha específica) y solo se exportan los mensajes dentro de ese rango, sin pedir a WhatsApp historial más antiguo. Si también eliges un Periodo, se aplica la fecha más reciente de los dos. |
 | Avanzada | Velocidad | Cuidadosa (1 chat a la vez con pausas), Normal (2 en paralelo, recomendado) o Rápida (4 en paralelo sin pausas). |
 | Avanzada | Tu nombre | Cómo apareces como remitente. Por defecto "Me" en inglés y "Yo" en español. |
 | Avanzada | Máximo por chat | Solo los N mensajes más recientes de cada chat. Vacío = sin límite. |

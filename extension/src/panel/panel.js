@@ -80,10 +80,10 @@ const I18N = {
     moreInfo: 'More information',
     tipLanguage: 'Language of this panel and of the readable export files (TXT transcripts and the README).',
     tipFormat: 'JSON: structured data per message. TXT: readable transcript that uses the fewest tokens in Claude. CSV: a table for Excel. You can pick several.',
-    tipPeriod: 'Which messages are exported from each chat: the whole history, only messages since a date, or only messages received after your last complete export ("Only new" becomes available after the first one).',
+    tipPeriod: 'Which messages are exported from each chat: the whole history, only messages since a date, or only messages received after your last complete export ("Only new" becomes available after the first one). If Last message also has a date, the most recent of the two applies.',
     tipIncludeGroups: 'Turn off to leave every group out of the list and the export.',
-    tipLastMessage: 'Date of the last message sent or received in each conversation. Only chats whose last message falls within the selected range are included. It does not trim the messages inside each chat; use Period for that.',
-    tipActivityDate: 'Includes only chats whose last message, sent or received, is on this date or later.',
+    tipLastMessage: 'Date of the last message sent or received in each conversation. Only chats with activity in the selected range are included, and only the messages within that range are exported. For example, "Last day" exports only the last 24 hours of messages.',
+    tipActivityDate: 'Includes only chats with a message, sent or received, on this date or later, and exports only the messages from this date on.',
     tipSpeed: 'How many chats are loaded at the same time. Fast finishes sooner but puts more load on the linked phone.',
     tipYourName: 'How you appear as the sender in the exported files.',
     tipMaxPerChat: 'Exports only the N most recent messages of each chat. Leave empty for no limit.',
@@ -128,6 +128,7 @@ const I18N = {
     cancelExport: 'Cancel export',
     cancelling: 'Cancelling',
     lastExport: (d) => `Only messages after your last export (${d}).`,
+    rangeNote: (d) => `Only messages since ${d} will be exported.`,
     phase: {
       connecting: 'Connecting to WhatsApp Web',
       loading: 'Loading history',
@@ -210,10 +211,10 @@ const I18N = {
     moreInfo: 'Más información',
     tipLanguage: 'Idioma de este panel y de los archivos legibles de la exportación (transcripciones TXT y archivo de ayuda).',
     tipFormat: 'JSON: datos estructurados por mensaje. TXT: transcripción legible que usa menos tokens en Claude. CSV: tabla para Excel. Puedes elegir varios.',
-    tipPeriod: 'Qué mensajes se exportan de cada chat: todo el historial, solo los mensajes desde una fecha, o solo los recibidos después de tu última exportación completa ("Solo lo nuevo" se habilita después de la primera).',
+    tipPeriod: 'Qué mensajes se exportan de cada chat: todo el historial, solo los mensajes desde una fecha, o solo los recibidos después de tu última exportación completa ("Solo lo nuevo" se habilita después de la primera). Si Último mensaje también tiene una fecha, se aplica la más reciente de las dos.',
     tipIncludeGroups: 'Apágalo para dejar fuera todos los grupos de la lista y de la exportación.',
-    tipLastMessage: 'Fecha del último mensaje enviado o recibido en cada conversación. Solo entran los chats cuyo último mensaje cae en el rango elegido. No recorta los mensajes dentro de cada chat; para eso usa Periodo.',
-    tipActivityDate: 'Incluye solo los chats cuyo último mensaje, enviado o recibido, es de esta fecha o posterior.',
+    tipLastMessage: 'Fecha del último mensaje enviado o recibido en cada conversación. Solo entran los chats con actividad en el rango elegido, y de ellos se exportan solo los mensajes dentro de ese rango. Por ejemplo, "Último día" exporta solo los mensajes de las últimas 24 horas.',
+    tipActivityDate: 'Incluye solo los chats con algún mensaje, enviado o recibido, de esta fecha en adelante, y exporta solo los mensajes desde esta fecha.',
     tipSpeed: 'Cuántos chats se cargan al mismo tiempo. Rápida termina antes pero exige más al teléfono vinculado.',
     tipYourName: 'Cómo apareces como remitente en los archivos exportados.',
     tipMaxPerChat: 'Exporta solo los N mensajes más recientes de cada chat. Déjalo vacío para no tener límite.',
@@ -258,6 +259,7 @@ const I18N = {
     cancelExport: 'Cancelar exportación',
     cancelling: 'Cancelando',
     lastExport: (d) => `Solo mensajes posteriores a tu última exportación (${d}).`,
+    rangeNote: (d) => `Solo se exportarán los mensajes desde el ${d}.`,
     phase: {
       connecting: 'Conectando con WhatsApp Web',
       loading: 'Cargando historial',
@@ -525,6 +527,7 @@ function matchesFilter(c) {
 function applyFilter() {
   const sc = scope();
   $('activity-date-cell').hidden = sc.activityMode !== 'date';
+  updatePeriodState();
   if (!sc.includeGroups && ui.filter === 'group') setKind('all');
   $('scope').querySelector('[data-kind="group"]').hidden = !sc.includeGroups;
   ui.pool = ui.chats.filter((c) => inScope(c, sc));
@@ -845,11 +848,26 @@ function updatePeriodState() {
   if (opt.disabled && $('period').value === 'new') $('period').value = 'all';
   const period = $('period').value;
   $('since-cell').hidden = period !== 'since';
+  // Nota: desde cuando se exportaran los mensajes (Periodo combinado con Ultimo mensaje).
   const note = $('period-note');
-  note.hidden = !(period === 'new' && ui.lastExportAt);
-  if (!note.hidden) {
-    const d = new Date(ui.lastExportAt * 1000);
-    note.textContent = L.lastExport(`${fmtDate(d)} ${fmtTime(d)}`);
+  const sc = scope();
+  const actStart = sc.activitySince
+    ? new Date(`${sc.activitySince}T00:00:00`).getTime() / 1000
+    : sc.activityDays
+      ? Math.floor(Date.now() / 1000) - sc.activityDays * 86400
+      : 0;
+  const sinceStart = period === 'since' && $('since').value ? new Date(`${$('since').value}T00:00:00`).getTime() / 1000 : 0;
+  const label = (unix, withTime) => {
+    const d = new Date(unix * 1000);
+    return withTime ? `${fmtDate(d)} ${fmtTime(d)}` : fmtDate(d);
+  };
+  note.hidden = true;
+  if (period === 'new' && ui.lastExportAt && actStart <= ui.lastExportAt) {
+    note.textContent = L.lastExport(label(ui.lastExportAt, true));
+    note.hidden = false;
+  } else if (actStart && actStart >= sinceStart) {
+    note.textContent = L.rangeNote(label(actStart, !sc.activitySince));
+    note.hidden = false;
   }
 }
 

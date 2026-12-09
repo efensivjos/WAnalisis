@@ -725,6 +725,7 @@
   async function collectMessages(wa, chat, opts, cutoff, onProgress) {
     const byId = new Map();
     let oldest = Infinity;
+    let inRange = 0; // mensajes que si se exportaran (posteriores al corte)
     let warning = '';
     const addAll = (arr) => {
       for (const m of arr) {
@@ -733,18 +734,20 @@
         if (!k || byId.has(k)) continue;
         byId.set(k, m);
         if (m.t && m.t < oldest) oldest = m.t;
+        if (!cutoff || (m.t || 0) > cutoff) inRange++;
       }
     };
 
     addAll(currentModels(chat));
-    onProgress(byId.size);
+    onProgress(inRange);
 
     if (opts.loadFullHistory) {
       let stalls = 0;
       while (!run.cancelRequested) {
         if (noEarlier(chat)) break;
+        // Ya hay mensajes anteriores al corte: no hace falta pedir mas historial.
         if (cutoff && oldest <= cutoff) break;
-        if (opts.maxPerChat > 0 && byId.size >= opts.maxPerChat) break;
+        if (opts.maxPerChat > 0 && inRange >= opts.maxPerChat) break;
 
         const before = byId.size;
         let loaded;
@@ -760,7 +763,7 @@
         } else {
           addAll(currentModels(chat));
         }
-        onProgress(byId.size);
+        onProgress(inRange);
 
         if (byId.size === before) {
           if (++stalls >= opts.maxStalls) break;
@@ -1046,15 +1049,17 @@
     return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}`;
   }
 
+  /** Inicio (segundos Unix) del rango "Ultimo mensaje", o 0 si no hay filtro de fecha. */
+  function activityStart(opts) {
+    if (opts.activitySince) return parseSince(opts.activitySince) + 1;
+    const days = Math.max(0, Number(opts.activityDays) || 0);
+    return days ? Math.floor(Date.now() / 1000) - days * 86400 : 0;
+  }
+
   function selectChats(wa, nameOf, opts) {
     const wanted = Array.isArray(opts.chatIds) ? new Set(opts.chatIds) : null;
     const filter = (opts.nameFilter || '').trim().toLowerCase();
-    const days = Math.max(0, Number(opts.activityDays) || 0);
-    const activeSince = opts.activitySince
-      ? parseSince(opts.activitySince) + 1
-      : days
-        ? Math.floor(Date.now() / 1000) - days * 86400
-        : 0;
+    const activeSince = activityStart(opts);
     const chats = wa.Chat.getModelsArray().filter((chat) => {
       const id = wid(chat.id);
       const kind = chatKind(id);
@@ -1146,6 +1151,8 @@
       meJid = getMeJid(wa);
       const ctx = { options: opts, nameOf, meJid };
       const sinceT = parseSince(opts.since);
+      const actStart = activityStart(opts);
+      const activityCutoff = actStart ? actStart - 1 : 0;
       const chats = selectChats(wa, nameOf, opts);
 
       // Nombres de archivo unicos, asignados antes de paralelizar.
@@ -1174,11 +1181,15 @@
         run.active.set(id, live);
         emit();
 
-        const cutoff = Math.max(sinceT, opts.onlyNew ? last.chats[id] || 0 : 0);
+        // Corte de mensajes: el mas reciente entre Periodo, "Ultimo mensaje" y "Solo lo nuevo".
+        // Un chat sin registro en "Solo lo nuevo" usa la fecha de la ultima exportacion
+        // (antes quedaba en 0 y se descargaba su historial completo).
+        const cutoff = Math.max(sinceT, activityCutoff, opts.onlyNew ? last.chats[id] || last.at || 0 : 0);
         const entry = {
           id, name: info.name, kind: info.kind, archived: !!info.archived,
           message_count: 0, first_message: null, last_message: null, files: {},
         };
+        if (cutoff) entry.messages_since = isoLocal(cutoff + 1);
         index[i] = entry;
 
         // Atajo: nada nuevo desde el corte, no hace falta cargar historial.

@@ -308,6 +308,15 @@ try {
     window.__mock.addNewAnaMessage();
     return window.__loadCalls;
   });
+  // Simula chats sin registro en la ultima exportacion (p. ej. exportada con filtros):
+  // antes quedaban con corte 0 y se descargaba su historial completo.
+  await panel.evaluate(async () => {
+    const key = 'wa-export-last-run';
+    const r = (await chrome.storage.local.get(key))[key];
+    delete r.chats['5215566666666@c.us']; // Historial grande (20 000 mensajes)
+    delete r.chats['5215555555555@c.us']; // Banco
+    await chrome.storage.local.set({ [key]: r });
+  });
   await panel.click('#refresh');
   await panel.waitForFunction(() => document.querySelectorAll('.row .new-dot').length === 1);
   assert.ok(!(await panel.evaluate(() => document.querySelector('#period option[value="new"]').disabled)), '"Solo lo nuevo" habilitado');
@@ -317,7 +326,8 @@ try {
   const r2 = await exportFromPanel(panel, wa);
   const idx2 = JSON.parse(r2.files['index.json']);
   console.log('ZIP 2:', Object.keys(r2.files));
-  assert.equal(idx2.message_count, 1, 'solo el mensaje nuevo');
+  assert.equal(idx2.message_count, 1, 'solo el mensaje nuevo, aunque haya chats sin registro previo');
+  assert.ok(idx2.chats.every((c) => c.messages_since), 'cada chat registra desde cuando exporta');
   assert.equal(idx2.chats.filter((c) => c.skipped).length, 3, 'chats sin cambios se saltan');
   assert.equal(await wa.evaluate(() => window.__loadCalls), callsBefore, 'no pide historial de mas');
   assert.ok(!('todos_los_mensajes.csv' in r2.files) && !('all_messages.csv' in r2.files), 'sin CSV');
@@ -367,6 +377,25 @@ try {
   await panel.waitForFunction(() => document.querySelectorAll('.row').length === 2);
   assert.equal(await panel.textContent('#primary'), 'Exportar 2 chats');
   assert.equal(await panel.textContent('#sel-count'), '2 de 2 seleccionados');
+  assert.match(await panel.textContent('#period-note'), /^Solo se exportarán los mensajes desde el \d{2}\/\d{2}\/\d{4} \d{2}:\d{2}\.$/);
+
+  // "Ultimo dia" exporta solo los mensajes de las ultimas 24 horas, sin pedir historial antiguo.
+  const dayCheck = await wa.evaluate(() => {
+    window.__mock.resetHistory();
+    const since = Date.now() / 1000 - 86400;
+    return { calls: window.__loadCalls, ana: window.__mock.countSince('5215511111111@c.us', since), bank: window.__mock.countSince('5215555555555@c.us', since) };
+  });
+  const rDay = await exportFromPanel(panel, wa);
+  const idxDay = JSON.parse(rDay.files['index.json']);
+  const dayBy = Object.fromEntries(idxDay.chats.map((c) => [c.name, c]));
+  assert.ok(dayCheck.ana > 0 && dayCheck.ana < 231, 'el simulador tiene mensajes dentro y fuera del rango');
+  assert.equal(dayBy['Ana López'].message_count, dayCheck.ana, 'solo los mensajes de Ana del ultimo dia');
+  assert.equal(dayBy['Banco, S.A. "Atención"'].message_count, dayCheck.bank);
+  const anaDay = JSON.parse(rDay.files[dayBy['Ana López'].files.json]);
+  assert.ok(anaDay.messages.every((m) => m.timestamp >= Date.now() / 1000 - 86400 - 120), 'ningun mensaje fuera del rango');
+  assert.equal(await wa.evaluate(() => window.__loadCalls), dayCheck.calls, 'no pide historial antiguo');
+  await panel.click('#primary');
+  await panel.waitForSelector('#view-select:not([hidden])');
   await panel.selectOption('#activity', '7'); // ultima semana
   await panel.waitForFunction(() => document.querySelectorAll('.row').length === 2);
   await panel.selectOption('#activity', '90'); // 3 meses
