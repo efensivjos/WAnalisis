@@ -1,6 +1,6 @@
 {
   "name": "wanalisis",
-  "version": "2.4.2",
+  "version": "2.4.3",
   "private": true,
   "description": "Chrome extension to bulk-export WhatsApp Web chats to JSON/CSV",
   "scripts": {

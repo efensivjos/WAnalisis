@@ -158,7 +158,9 @@ try {
   assert.match(await panel.textContent('#conn-text'), /Connected: \+5215500000000/);
   assert.equal(await panel.inputValue('#lang'), 'en', 'ingles por defecto');
   assert.equal(await panel.textContent('#primary'), 'Export 4 chats');
-  assert.equal(await panel.textContent('#sel-count'), '4 of 4 selected');
+  assert.equal(await panel.textContent('#sel-count'), '4 chats', 'nada seleccionado al inicio');
+  assert.equal(await panel.locator('.row input:checked').count(), 0);
+  assert.equal(await panel.textContent('#select-all'), 'Select all');
   assert.equal(await panel.locator('input[name="fmt"][value="json"]').isChecked(), true, 'JSON por defecto');
   assert.equal(await panel.locator('input[name="fmt"][value="txt"]').isChecked(), false);
   assert.equal(await panel.locator('input[name="fmt"][value="csv"]').isChecked(), false);
@@ -183,7 +185,7 @@ try {
   assert.ok(await panel.locator('#tooltip').isHidden(), 'y no abre el tooltip');
   await panel.click('.cell:has(#includeGroups) .cell-title > span');
   assert.equal(await panel.locator('#includeGroups').isChecked(), true);
-  assert.equal(await panel.locator('.info').count(), 11, 'tooltips en cada opcion');
+  assert.equal(await panel.locator('.info').count(), 12, 'tooltips en cada opcion');
 
   await panel.click('#scope label:has(input[value="group"])');
   assert.equal(await panel.locator('.row').count(), 1);
@@ -294,7 +296,7 @@ try {
   await panel.waitForSelector('#view-select:not([hidden])');
   await panel.selectOption('#lang', 'es');
   assert.equal(await panel.textContent('#primary'), 'Exportar 4 chats');
-  assert.equal(await panel.textContent('#sel-count'), '4 de 4 seleccionados');
+  assert.equal(await panel.textContent('#sel-count'), '4 chats');
   assert.equal((await panel.textContent('#open-advanced')).trim(), 'Configuración avanzada');
   assert.equal(await panel.evaluate(() => document.querySelector('#activity option[value="date"]').textContent), 'Fecha específica');
   await panel.hover('.cell:has(#activity) .info');
@@ -349,34 +351,76 @@ try {
   await openSheet(panel);
   await panel.fill('#maxPerChat', '100');
   await closeSheet(panel);
-  assert.equal(await panel.textContent('#select-all'), 'Deseleccionar todo');
-  await panel.click('#select-all'); // deseleccionar todos
-  assert.equal(await panel.textContent('#primary'), 'Selecciona al menos un chat');
-  assert.ok(await panel.locator('#primary').isDisabled());
+  assert.equal(await panel.textContent('#select-all'), 'Seleccionar todo');
   await panel.fill('#search', 'ana');
   await panel.waitForFunction(() => document.querySelectorAll('.row').length === 1);
+  assert.equal(await panel.textContent('#primary'), 'Exportar 1 chat', 'sin seleccion exporta lo visible');
   await panel.click('.row');
-  assert.equal(await panel.textContent('#primary'), 'Exportar 1 chat');
+  assert.equal(await panel.textContent('#primary'), 'Exportar 1 chat seleccionado');
+  assert.equal(await panel.textContent('#sel-count'), '1 seleccionado');
+  await panel.fill('#search', '');
+  await panel.waitForFunction(() => document.querySelectorAll('.row').length === 4);
+  assert.equal(await panel.textContent('#primary'), 'Exportar 1 chat seleccionado', 'la seleccion se mantiene al limpiar la busqueda');
   const r3 = await exportFromPanel(panel, wa);
   const idx3 = JSON.parse(r3.files['index.json']);
   assert.equal(idx3.chat_count, 1);
+  assert.equal(idx3.chats[0].name, 'Ana López');
   assert.equal(idx3.chats[0].message_count, 100);
 
-  // ---------- Filtros: incluir grupos y fecha del ultimo mensaje ----------
+  // ---------- Caso reportado: seleccionar un solo grupo ----------
   await panel.click('#primary');
   await panel.waitForSelector('#view-select:not([hidden])');
+  assert.equal(await panel.textContent('#select-all'), 'Quitar selección');
+  await panel.click('#select-all');
+  assert.equal(await panel.textContent('#primary'), 'Exportar 4 chats');
+  await panel.click('#scope label:has(input[value="group"])');
+  await panel.waitForFunction(() => document.querySelectorAll('.row').length === 1);
+  await panel.click('.row'); // selecciona el grupo
+  await panel.click('#scope label:has(input[value="all"])');
+  await panel.waitForFunction(() => document.querySelectorAll('.row').length === 4);
+  assert.equal(await panel.locator('.row input:checked').count(), 1, 'solo el grupo queda marcado');
+  assert.equal(await panel.textContent('#primary'), 'Exportar 1 chat seleccionado');
+  const rGrp = await exportFromPanel(panel, wa);
+  const idxGrp = JSON.parse(rGrp.files['index.json']);
+  assert.deepEqual(idxGrp.chats.map((c) => c.name), ['Equipo Ventas'], 'exporta solo el grupo elegido');
+
+  // Sin seleccion, la pestana "Personas" exporta solo los chats visibles.
+  await panel.click('#primary');
+  await panel.waitForSelector('#view-select:not([hidden])');
+  await panel.click('#select-all'); // quitar seleccion
+  await panel.click('#scope label:has(input[value="individual"])');
+  await panel.waitForFunction(() => document.querySelectorAll('.row').length === 3);
+  assert.equal(await panel.textContent('#primary'), 'Exportar 3 chats');
+  const rInd = await exportFromPanel(panel, wa);
+  const idxInd = JSON.parse(rInd.files['index.json']);
+  assert.deepEqual(idxInd.chats.map((c) => c.kind), ['individual', 'individual', 'individual'], 'sin grupos');
+  await panel.click('#primary');
+  await panel.waitForSelector('#view-select:not([hidden])');
+  await panel.click('#scope label:has(input[value="all"])');
+
+  // Si los filtros ocultan todo lo seleccionado, no exporta otra cosa.
+  await panel.fill('#search', 'grande');
+  await panel.waitForFunction(() => document.querySelectorAll('.row').length === 1);
+  await panel.click('.row'); // Historial grande (ultimo mensaje hace ~1 ano)
+  await panel.fill('#search', '');
+  await panel.selectOption('#activity', '30');
+  assert.equal(await panel.textContent('#primary'), 'Los chats seleccionados no cumplen los filtros');
+  assert.ok(await panel.locator('#primary').isDisabled());
+  await panel.selectOption('#activity', '0');
+  await panel.click('#select-all'); // quitar seleccion
+
+  // ---------- Filtros: incluir grupos y fecha del ultimo mensaje ----------
   await panel.fill('#search', '');
   await panel.waitForFunction(() => document.querySelectorAll('.row').length === 4);
   await openSheet(panel);
   await panel.fill('#maxPerChat', '');
   await closeSheet(panel);
-  await panel.click('#select-all'); // seleccionar todos
   assert.equal(await panel.textContent('#primary'), 'Exportar 4 chats');
 
   await panel.selectOption('#activity', '1'); // ultimo dia
   await panel.waitForFunction(() => document.querySelectorAll('.row').length === 2);
   assert.equal(await panel.textContent('#primary'), 'Exportar 2 chats');
-  assert.equal(await panel.textContent('#sel-count'), '2 de 2 seleccionados');
+  assert.equal(await panel.textContent('#sel-count'), '2 chats');
   assert.match(await panel.textContent('#period-note'), /^Solo se exportarán los mensajes desde el \d{2}\/\d{2}\/\d{4} \d{2}:\d{2}\.$/);
 
   // "Ultimo dia" exporta solo los mensajes de las ultimas 24 horas, sin pedir historial antiguo.

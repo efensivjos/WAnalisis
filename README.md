@@ -75,12 +75,12 @@ En `chrome://extensions`, presiona **Quitar** en la tarjeta de WAnalisis. Esto b
 
 `npm run package` imprime la huella SHA-256 del ZIP, y el resultado es reproducible: el mismo código siempre da la misma huella. Quien reciba el archivo puede compararla para confirmar que no fue modificado:
 
-- Windows: `certutil -hashfile wanalisis-extension-v2.4.2.zip SHA256`
-- Mac o Linux: `shasum -a 256 wanalisis-extension-v2.4.2.zip`
+- Windows: `certutil -hashfile wanalisis-extension-v2.4.3.zip SHA256`
+- Mac o Linux: `shasum -a 256 wanalisis-extension-v2.4.3.zip`
 
 ## Uso
 
-1. Con WhatsApp Web abierto, haz clic en el ícono de la extensión. Se abre el panel lateral con todos tus chats, todos seleccionados.
+1. Con WhatsApp Web abierto, haz clic en el ícono de la extensión. Se abre el panel lateral con todos tus chats.
 2. En **Configuración** (pantalla principal):
    - **Idioma:** inglés por defecto; cámbialo a español si lo prefieres.
    - **Formato:** JSON por defecto. Activa también TXT o CSV si los necesitas.
@@ -88,7 +88,9 @@ En `chrome://extensions`, presiona **Quitar** en la tarjeta de WAnalisis. Esto b
 3. En **Filtros**:
    - **Incluir grupos:** apágalo para dejar fuera todos los grupos.
    - **Último mensaje:** exporta solo los chats con actividad reciente (último día, semana, mes, 3 meses) o desde una **fecha específica** elegida en el calendario, y de ellos solo los mensajes dentro de ese rango. Por ejemplo, "Último día" exporta solo los mensajes de las últimas 24 horas. Una nota bajo Periodo indica desde qué fecha se exportará.
-4. Ajusta la selección a mano con la búsqueda o con Todos, Personas, Grupos y Archivados.
+4. Elige qué chats exportar:
+   - **Sin selección**, se exportan todos los chats que ves en la lista (según la búsqueda, la pestaña Todos, Personas, Grupos o Archivados y los filtros). El botón dice "Exportar N chats".
+   - **Marca uno o más chats** para exportar solo esos, aunque después cambies la búsqueda o la pestaña. El botón dice "Exportar N chats seleccionados". "Quitar selección" vuelve al modo anterior.
 5. Si necesitas más control, abre **Configuración avanzada** (fila al final de Configuración o ícono de ajustes arriba a la derecha).
 6. Haz clic en **Exportar N chats**. El panel muestra avance, mensajes por segundo y tiempo restante. También aparece un indicador pequeño dentro de WhatsApp Web.
 7. Al terminar se descarga `whatsapp-export-AAAAMMDD-HHMM.zip`. Si cancelas, se descarga lo exportado hasta ese momento (`-parcial.zip`).

@@ -206,7 +206,8 @@ button.cell:active { background: var(--cell-pressed); }
 }
 
 /* ---------- Lista de chats ---------- */
-.section-header.list-head { display: flex; align-items: baseline; justify-content: space-between; }
+.section-header.list-head { display: flex; align-items: center; justify-content: space-between; }
+.list-count { display: inline-flex; align-items: center; gap: 4px; }
 .text-btn { border: 0; background: none; color: var(--blue); cursor: pointer; padding: 0; font-size: 13px; }
 .text-btn.strong { font-weight: 600; font-size: 14px; }
 .text-btn:hover { opacity: .75; }

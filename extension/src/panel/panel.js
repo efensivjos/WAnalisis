@@ -110,17 +110,21 @@ const I18N = {
     waitingText: 'Sign in and wait until the chat list appears in WhatsApp Web.',
     listErrorTitle: 'Could not read the chat list',
     retry: 'Retry',
-    selected: (n, total) => `${n} of ${total} selected`,
+    nChats: (n) => (n === 1 ? '1 chat' : `${n} chats`),
+    nSelected: (n) => `${n} selected`,
     selectAll: 'Select all',
-    deselectAll: 'Deselect all',
+    clearSelection: 'Clear selection',
+    tipSelection: 'With no chats selected, every chat shown in the list is exported. Select one or more chats to export only those, even if you then change the search or the tab.',
     noMatches: 'No chats match.',
     noneInFilters: 'No chats match the last message and group filters.',
     chatLabel: (kind, archived) => (kind === 'group' ? (archived ? 'Archived group' : 'Group') : archived ? 'Archived chat' : 'Chat'),
     yesterday: 'Yesterday',
     newMessages: 'New messages since the last export',
     exportN: (n) => (n === 1 ? 'Export 1 chat' : `Export ${n} chats`),
+    exportSelected: (n) => (n === 1 ? 'Export 1 selected chat' : `Export ${n} selected chats`),
     problemNoChats: 'No chats match the filters',
-    problemSelect: 'Select at least one chat',
+    problemNoVisible: 'No chats to export',
+    problemSelectedHidden: 'Selected chats do not match the filters',
     problemFormat: 'Choose at least one format',
     problemSince: 'Choose the start date',
     problemActivity: 'Choose the last message date',
@@ -241,17 +245,21 @@ const I18N = {
     waitingText: 'Inicia sesión y espera a que aparezca la lista de chats en WhatsApp Web.',
     listErrorTitle: 'No se pudo leer la lista de chats',
     retry: 'Reintentar',
-    selected: (n, total) => `${n} de ${total} ${total === 1 ? 'seleccionado' : 'seleccionados'}`,
+    nChats: (n) => (n === 1 ? '1 chat' : `${n} chats`),
+    nSelected: (n) => `${n} ${n === 1 ? 'seleccionado' : 'seleccionados'}`,
     selectAll: 'Seleccionar todo',
-    deselectAll: 'Deseleccionar todo',
+    clearSelection: 'Quitar selección',
+    tipSelection: 'Si no seleccionas ninguno, se exportan todos los chats que ves en la lista. Selecciona uno o más para exportar solo esos, aunque después cambies la búsqueda o la pestaña.',
     noMatches: 'No hay chats que coincidan.',
     noneInFilters: 'Ningún chat cumple los filtros de último mensaje y grupos.',
     chatLabel: (kind, archived) => (kind === 'group' ? (archived ? 'Grupo archivado' : 'Grupo') : archived ? 'Chat archivado' : 'Chat'),
     yesterday: 'Ayer',
     newMessages: 'Mensajes nuevos desde la última exportación',
     exportN: (n) => (n === 1 ? 'Exportar 1 chat' : `Exportar ${n} chats`),
+    exportSelected: (n) => (n === 1 ? 'Exportar 1 chat seleccionado' : `Exportar ${n} chats seleccionados`),
     problemNoChats: 'Ningún chat cumple los filtros',
-    problemSelect: 'Selecciona al menos un chat',
+    problemNoVisible: 'No hay chats para exportar',
+    problemSelectedHidden: 'Los chats seleccionados no cumplen los filtros',
     problemFormat: 'Elige al menos un formato',
     problemSince: 'Elige la fecha de inicio',
     problemActivity: 'Elige la fecha del último mensaje',
@@ -470,12 +478,7 @@ async function loadChats() {
       const lastT = ui.lastRun.chats[c.id] || 0;
       return { ...c, hasNew: lastT ? c.t > lastT : false };
     });
-    for (const c of ui.chats) {
-      if (!ui.known.has(c.id)) {
-        ui.known.add(c.id);
-        ui.selected.add(c.id); // los chats nuevos entran seleccionados
-      }
-    }
+    // Nada empieza seleccionado: sin seleccion se exporta lo visible en la lista.
     const ids = new Set(ui.chats.map((c) => c.id));
     for (const id of [...ui.selected]) if (!ids.has(id)) ui.selected.delete(id);
 
@@ -516,6 +519,12 @@ function inScope(c, sc) {
 }
 
 const selectedInPool = () => ui.pool.filter((c) => ui.selected.has(c.id));
+
+/**
+ * Chats que se exportaran: los seleccionados (aunque no esten visibles por la busqueda
+ * o la pestana) o, si no hay seleccion, todos los visibles en la lista.
+ */
+const exportTargets = () => (ui.selected.size ? selectedInPool() : ui.visible);
 
 function matchesFilter(c) {
   if (ui.filter === 'individual' && c.kind !== 'individual') return false;
@@ -628,23 +637,20 @@ $('list').addEventListener('change', (e) => {
   updateSelectAll();
 });
 
-const allVisibleSelected = () => ui.visible.length > 0 && ui.visible.every((c) => ui.selected.has(c.id));
-
 function updateSelectAll() {
   const btn = $('select-all');
-  btn.hidden = !ui.visible.length;
-  btn.textContent = allVisibleSelected() ? t('deselectAll') : t('selectAll');
-  const total = ui.pool.length;
-  $('sel-count').textContent = L.selected(fmtNum(selectedInPool().length), total === 1 ? 1 : fmtNum(total));
+  const hasSelection = ui.selected.size > 0;
+  btn.hidden = !hasSelection && !ui.visible.length;
+  btn.textContent = hasSelection ? t('clearSelection') : t('selectAll');
+  const n = hasSelection ? selectedInPool().length : ui.visible.length;
+  const count = n === 1 ? 1 : fmtNum(n); // 1 como numero para el singular
+  $('sel-count').textContent = hasSelection ? L.nSelected(count) : L.nChats(count);
   updateCta();
 }
 
 $('select-all').addEventListener('click', () => {
-  const select = !allVisibleSelected();
-  for (const c of ui.visible) {
-    if (select) ui.selected.add(c.id);
-    else ui.selected.delete(c.id);
-  }
+  if (ui.selected.size) ui.selected.clear();
+  else for (const c of ui.visible) ui.selected.add(c.id);
   for (const row of $('list').querySelectorAll('.row')) row.querySelector('input').checked = ui.selected.has(row.dataset.id);
   updateSelectAll();
 });
@@ -826,7 +832,7 @@ function toExportOptions(o) {
   return {
     lang: o.lang,
     formats: o.formats,
-    chatIds: selectedInPool().map((c) => c.id),
+    chatIds: exportTargets().map((c) => c.id),
     includeGroups: o.includeGroups,
     activityDays: o.activityDays,
     activitySince: o.activitySince,
@@ -921,16 +927,18 @@ $('options').addEventListener('input', (e) => {
 function updateCta() {
   if (ui.view !== 'select') return;
   const btn = $('primary');
-  const n = selectedInPool().length;
+  const n = exportTargets().length;
   const o = readOptions();
   let problem = '';
   if (o.activityMode === 'date' && !o.activitySince) problem = t('problemActivity');
   else if (!ui.pool.length) problem = t('problemNoChats');
-  else if (!n) problem = t('problemSelect');
+  else if (ui.selected.size && !n) problem = t('problemSelectedHidden');
+  else if (!n) problem = t('problemNoVisible');
   else if (!o.formats.length) problem = t('problemFormat');
   else if (o.period === 'since' && !o.since) problem = t('problemSince');
   btn.disabled = !!problem;
-  btn.textContent = problem || L.exportN(n === 1 ? 1 : fmtNum(n));
+  const count = n === 1 ? 1 : fmtNum(n);
+  btn.textContent = problem || (ui.selected.size ? L.exportSelected(count) : L.exportN(count));
 }
 
 // ------------------------------------------------------------------
