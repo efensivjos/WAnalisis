@@ -90,6 +90,7 @@
       noAccess:
         "Could not access WhatsApp Web data. Make sure you are signed in and the chat list is loaded. If it is, WhatsApp may have changed its internal modules (MODULES in exporter.js).",
       alreadyRunning: 'An export is already running.',
+      zipTooLarge: 'The ZIP would exceed 4 GB or 65,534 files. Export in parts (filter by date or by chats).',
       cancelledByUser: 'Cancelled by the user.',
       ov: {
         exporting: 'Exporting chats',
@@ -103,6 +104,7 @@
         loaded: (n, c) => `${n}: ${c} messages loaded`,
         summary: (m, c) => `${m} messages from ${c} chats`,
         partial: (f) => `Partial: ${f}`,
+        downloadAgain: 'Download again',
         pill: (p, m) => `${p}%, ${m} messages`,
         phase: { connecting: 'Connecting to WhatsApp Web', loading: 'Loading history', reading: 'Reading messages', zipping: 'Creating ZIP', cancelling: 'Cancelling: what is done so far will be downloaded' },
       },
@@ -156,6 +158,7 @@
       noAccess:
         'No se pudo acceder a los datos de WhatsApp Web. Verifica que la sesión esté iniciada y la lista de chats cargada. Si ya lo está, WhatsApp pudo cambiar sus módulos internos (MODULES en exporter.js).',
       alreadyRunning: 'Ya hay una exportación en curso.',
+      zipTooLarge: 'El ZIP superaría 4 GB o 65 534 archivos. Exporta por partes (filtra por fecha o por chats).',
       cancelledByUser: 'Cancelada por el usuario.',
       ov: {
         exporting: 'Exportando chats',
@@ -169,6 +172,7 @@
         loaded: (n, c) => `${n}: ${c} mensajes cargados`,
         summary: (m, c) => `${m} mensajes de ${c} chats`,
         partial: (f) => `Parcial: ${f}`,
+        downloadAgain: 'Descargar de nuevo',
         pill: (p, m) => `${p}%, ${m} mensajes`,
         phase: { connecting: 'Conectando con WhatsApp Web', loading: 'Cargando historial', reading: 'Leyendo mensajes', zipping: 'Generando ZIP', cancelling: 'Cancelando: se descargará lo exportado hasta ahora' },
       },
@@ -272,6 +276,12 @@
 
   const csvRow = (cells) => cells.map(csvCell).join(',') + '\r\n';
 
+  /**
+   * Texto libre para CSV: si empieza con = + - @ tabulador o retorno, Excel y Google Sheets
+   * lo ejecutarian como formula (inyeccion CSV). Se antepone un apostrofo, que la hoja oculta.
+   */
+  const safeText = (v) => (typeof v === 'string' && /^[=+\-@\t\r]/.test(v) ? `'${v}` : v);
+
   // ------------------------------------------------------------------
   // ZIP sin dependencias (deflate nativo via CompressionStream)
   // ------------------------------------------------------------------
@@ -354,7 +364,9 @@
     /** Agrega una entrada ya comprimida. Sincrono: seguro con tareas en paralelo. */
     addPrepared(path, { crc, size, csize, method, data }) {
       if (this.offset + csize > 0xfffffff0 || this.count >= 0xfffe) {
-        throw new Error('El ZIP supera 4 GB o 65 534 archivos. Exporta por partes (filtra por fecha o por chats).');
+        const err = new Error(T.zipTooLarge);
+        err.fatal = true;
+        throw err;
       }
       const name = encoder.encode(path);
       const local = new DataView(new ArrayBuffer(30));
@@ -611,10 +623,10 @@
 
   function messageCsvRow(chat, m) {
     return csvRow([
-      chat.id, chat.name, chat.kind, m.id, m.datetime, m.timestamp, m.sender_name,
-      m.sender_id, m.from_me ? 1 : 0, m.type, m.text, m.quoted_sender || '',
-      m.quoted_text || '', m.forwarded ? 1 : 0, m.starred ? 1 : 0,
-      m.media?.mimetype || '', m.media?.filename || '', m.location?.lat ?? '',
+      chat.id, safeText(chat.name), chat.kind, m.id, m.datetime, m.timestamp, safeText(m.sender_name),
+      m.sender_id, m.from_me ? 1 : 0, m.type, safeText(m.text), safeText(m.quoted_sender || ''),
+      safeText(m.quoted_text || ''), m.forwarded ? 1 : 0, m.starred ? 1 : 0,
+      m.media?.mimetype || '', safeText(m.media?.filename || ''), m.location?.lat ?? '',
       m.location?.lng ?? '',
     ]);
   }
@@ -881,6 +893,7 @@
     .btn { flex: 1; font: inherit; font-weight: 600; border: 0; border-radius: 10px; padding: 7px 12px; cursor: pointer;
       background: rgba(120, 120, 128, .14); color: #ff3b30; }
     .btn:hover { background: rgba(120, 120, 128, .22); }
+    .btn-plain { color: #007aff; }
     .pill { display: none; align-items: center; gap: 8px; border-radius: 20px; padding: 8px 14px; cursor: pointer;
       font-weight: 600; font-size: 12px; font-variant-numeric: tabular-nums; }
     .min .card { display: none; }
@@ -894,6 +907,7 @@
       .done .fill, .dot { background: #30d158; }
       .sub { color: rgba(235, 235, 245, .6); }
       .btn { background: rgba(120, 120, 128, .28); color: #ff453a; }
+      .btn-plain { color: #0a84ff; }
     }
     @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }`;
 
@@ -946,7 +960,11 @@
       const actions = el('div', 'actions');
       const cancel = el('button', 'btn', T.ov.cancel);
       cancel.addEventListener('click', requestCancel);
-      actions.append(cancel);
+      const again = el('button', 'btn btn-plain', T.ov.downloadAgain);
+      again.addEventListener('click', () => {
+        if (lastFile) download(lastFile.blob, lastFile.fileName);
+      });
+      actions.append(cancel, again);
       card.append(head, track, main, sub, actions);
       const pill = el('div', 'pill');
       const pillDot = el('span', 'dot');
@@ -956,7 +974,7 @@
       wrap.append(card, pill);
       shadow.append(wrap);
       document.body.append(host);
-      els = { title, fill, main, sub, cancel, pillText, close };
+      els = { title, fill, main, sub, cancel, again, pillText, close };
     }
 
     function render(s) {
@@ -975,6 +993,8 @@
       const msgs = s.messagesTotal.toLocaleString(T.locale);
       const phase = T.ov.phase[s.phase] || '';
       els.cancel.textContent = T.ov.cancel;
+      els.again.textContent = T.ov.downloadAgain;
+      els.again.classList.toggle('hidden', s.status === 'running' || !s.fileName || !lastFile);
 
       if (s.status === 'running') {
         els.title.textContent = T.ov.exporting;
@@ -1032,7 +1052,12 @@
     return Number.isNaN(d.getTime()) ? 0 : Math.floor(d.getTime() / 1000) - 1;
   }
 
+  // Ultimo ZIP generado: el boton "Descargar de nuevo" del indicador lo vuelve a guardar con un
+  // clic del usuario en la pagina, por si Chrome bloqueo la descarga automatica.
+  let lastFile = null;
+
   function download(blob, fileName) {
+    lastFile = { blob, fileName };
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -1110,6 +1135,7 @@
     const formats = new Set(Array.isArray(opts.formats) && opts.formats.length ? opts.formats : DEFAULT_OPTIONS.formats);
     T = TEXT[opts.lang] || TEXT.en;
     opts.lang = T.lang;
+    lastFile = null;
     opts.meName = String(opts.meName || '').trim() || T.me;
 
     Object.assign(run, {
@@ -1232,24 +1258,33 @@
         if (lastMsg && !entry.error) newLast.chats[id] = Math.max(newLast.chats[id] || 0, lastMsg.timestamp);
 
         if (normalized.length || !opts.onlyNew) {
-          if (formats.has('json')) {
-            entry.files.json = `json/${base}.json`;
-            await zip.add(
-              entry.files.json,
-              JSON.stringify({ chat: info, exported_at: exportedAt, message_count: normalized.length, messages: normalized })
-            );
-          }
-          if (formats.has('csv')) {
-            entry.files.csv = `csv/${base}.csv`;
-            let rows = '';
-            for (const m of normalized) rows += messageCsvRow(info, m);
-            const bytes = encoder.encode(rows);
-            await zip.add(entry.files.csv, [CSV_HEADER_BYTES, bytes]);
-            await combined.write(bytes);
-          }
-          if (formats.has('txt')) {
-            entry.files.txt = `txt/${base}.txt`;
-            await zip.add(entry.files.txt, transcript(info, normalized, exportedAtUnix));
+          try {
+            if (formats.has('json')) {
+              entry.files.json = `json/${base}.json`;
+              await zip.add(
+                entry.files.json,
+                JSON.stringify({ chat: info, exported_at: exportedAt, message_count: normalized.length, messages: normalized })
+              );
+            }
+            if (formats.has('csv')) {
+              entry.files.csv = `csv/${base}.csv`;
+              let rows = '';
+              for (const m of normalized) rows += messageCsvRow(info, m);
+              const bytes = encoder.encode(rows);
+              await zip.add(entry.files.csv, [CSV_HEADER_BYTES, bytes]);
+              await combined.write(bytes);
+            }
+            if (formats.has('txt')) {
+              entry.files.txt = `txt/${base}.txt`;
+              await zip.add(entry.files.txt, transcript(info, normalized, exportedAtUnix));
+            }
+          } catch (e) {
+            // Un chat que no se puede escribir (p. ej. demasiado grande) no detiene a los demas.
+            entry.error = e.message || String(e);
+            run.errors.push({ name: info.name, error: entry.error });
+            delete newLast.chats[id];
+            if (last.chats[id]) newLast.chats[id] = last.chats[id];
+            if (e.fatal) throw e;
           }
         }
 
@@ -1265,7 +1300,17 @@
       const worker = async () => {
         while (!run.cancelRequested && next < jobs.length) await processJob(jobs[next++]);
       };
-      await Promise.all(Array.from({ length: Math.min(opts.concurrency, jobs.length) }, worker));
+      // Si un trabajador falla, los demas se detienen y se espera a que terminen antes de
+      // armar el ZIP; asi nada sigue escribiendo en segundo plano.
+      const workers = Array.from({ length: Math.min(opts.concurrency, jobs.length) }, () =>
+        worker().catch((e) => {
+          run.cancelRequested = true;
+          throw e;
+        })
+      );
+      const settled = await Promise.allSettled(workers);
+      const failed = settled.find((r) => r.status === 'rejected');
+      if (failed) throw failed.reason;
 
       run.phase = 'zipping';
       emit(true);
@@ -1364,6 +1409,6 @@
     cancel: requestCancel,
     getState: publicState,
     listChats,
-    _internals: { ZipWriter, DeflateSink, crc32Update, csvRow, slug, wid, isoLocal, normalizeMessage, transcript, MODULES },
+    _internals: { ZipWriter, DeflateSink, crc32Update, csvRow, messageCsvRow, slug, wid, isoLocal, normalizeMessage, transcript, MODULES },
   };
 })();

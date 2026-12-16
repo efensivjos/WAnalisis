@@ -75,8 +75,8 @@ En `chrome://extensions`, presiona **Quitar** en la tarjeta de WAnalisis. Esto b
 
 `npm run package` imprime la huella SHA-256 del ZIP, y el resultado es reproducible: el mismo código siempre da la misma huella. Quien reciba el archivo puede compararla para confirmar que no fue modificado:
 
-- Windows: `certutil -hashfile wanalisis-extension-v2.4.3.zip SHA256`
-- Mac o Linux: `shasum -a 256 wanalisis-extension-v2.4.3.zip`
+- Windows: `certutil -hashfile wanalisis-extension-v2.4.4.zip SHA256`
+- Mac o Linux: `shasum -a 256 wanalisis-extension-v2.4.4.zip`
 
 ## Uso
 
@@ -93,7 +93,7 @@ En `chrome://extensions`, presiona **Quitar** en la tarjeta de WAnalisis. Esto b
    - **Marca uno o más chats** para exportar solo esos, aunque después cambies la búsqueda o la pestaña. El botón dice "Exportar N chats seleccionados". "Quitar selección" vuelve al modo anterior.
 5. Si necesitas más control, abre **Configuración avanzada** (fila al final de Configuración o ícono de ajustes arriba a la derecha).
 6. Haz clic en **Exportar N chats**. El panel muestra avance, mensajes por segundo y tiempo restante. También aparece un indicador pequeño dentro de WhatsApp Web.
-7. Al terminar se descarga `whatsapp-export-AAAAMMDD-HHMM.zip`. Si cancelas, se descarga lo exportado hasta ese momento (`-parcial.zip`).
+7. Al terminar se descarga `whatsapp-export-AAAAMMDD-HHMM.zip`. Si cancelas, se descarga lo exportado hasta ese momento (`-parcial.zip`). Si el archivo no aparece en Descargas (Chrome a veces bloquea descargas automáticas repetidas), haz clic en **Descargar de nuevo** en el indicador de la pestaña de WhatsApp Web.
 
 Cada opción tiene un ícono de información (ⓘ): pasa el mouse o haz clic sobre él para ver qué hace.
 
@@ -165,6 +165,8 @@ Ejemplo de mensaje en JSON:
 Los campos opcionales (`quoted_*`, `media`, `location`, `forwarded`, `starred`, `mentions`, `poll_options`) solo aparecen cuando aplican.
 
 Columnas del CSV: `chat_id, chat_name, chat_type, message_id, datetime, timestamp, sender_name, sender_id, from_me, type, text, quoted_sender, quoted_text, forwarded, starred, media_mimetype, media_filename, latitude, longitude`.
+
+Por seguridad, en el CSV los textos que empiezan con `=`, `+`, `-` o `@` llevan un apóstrofo delante (`'=...`), para que Excel o Google Sheets no los ejecuten como fórmulas. La hoja de cálculo no muestra ese apóstrofo. JSON y TXT conservan el texto original.
 
 ## Privacidad y seguridad
 

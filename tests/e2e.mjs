@@ -494,6 +494,52 @@ try {
   assert.deepEqual(await directRun({ includeGroups: false, activityDays: 30 }), ['Ana López', 'Banco, S.A. "Atención"']);
   assert.deepEqual(await directRun({ includeGroups: true, activitySince: ymd(15) }), ['Ana López', 'Banco, S.A. "Atención"', 'Equipo Ventas']);
 
+  // CSV protegido contra inyeccion de formulas (Excel / Google Sheets).
+  const csvLine = await wa.evaluate(() =>
+    window.__WAExport._internals.messageCsvRow(
+      { id: 'x@c.us', name: '=CMD()', kind: 'individual' },
+      { id: 'm1', datetime: '', timestamp: 1, sender_name: '+1 555', sender_id: 'x', from_me: false, type: 'chat', text: '=HYPERLINK("https://evil.example","Ver")', quoted_text: '-2+3' }
+    )
+  );
+  const csvCells = parseCsv(csvLine)[0];
+  assert.equal(csvCells[1], "'=CMD()");
+  assert.equal(csvCells[6], "'+1 555");
+  assert.equal(csvCells[10], '\'=HYPERLINK("https://evil.example","Ver")');
+  assert.equal(csvCells[12], "'-2+3");
+
+  // Un chat que falla al escribirse no detiene a los demas ni deja trabajo en segundo plano.
+  await wa.evaluate(() => {
+    const orig = JSON.stringify;
+    window.__origStringify = orig;
+    JSON.stringify = function (v, ...rest) {
+      if (v && v.chat && v.chat.name === 'Equipo Ventas') throw new RangeError('Invalid string length');
+      return orig.call(this, v, ...rest);
+    };
+  });
+  const dlFail = wa.waitForEvent('download');
+  await wa.evaluate(() => {
+    const ids = window.__WAExport.listChats().chats.map((c) => c.id);
+    window.__WAExport.start({ chatIds: ids, formats: ['json'], concurrency: 4, delayMs: 0 });
+  });
+  const failFile = path.join(mkdtempSync(path.join(tmpdir(), 'wa-dl-')), 'fail.zip');
+  await (await dlFail).saveAs(failFile);
+  await wa.waitForFunction(() => window.__WAExport.getState().status !== 'running');
+  await wa.evaluate(() => { JSON.stringify = window.__origStringify; });
+  const failIdx = JSON.parse(readZip(readFileSync(failFile))['index.json']);
+  const failBy = Object.fromEntries(failIdx.chats.map((c) => [c.name, c]));
+  assert.equal(failIdx.complete, true, 'la exportacion termina');
+  assert.match(failBy['Equipo Ventas'].error, /Invalid string length/, 'el chat que fallo queda marcado');
+  assert.ok(failBy['Ana López'].files.json && failBy['Historial grande'].files.json, 'los demas chats se exportan');
+  assert.equal(await wa.evaluate(() => window.__WAExport.getState().status), 'done');
+
+  // "Descargar de nuevo" en el indicador vuelve a guardar el ultimo ZIP con un clic real.
+  const dlAgain = wa.waitForEvent('download');
+  await wa.evaluate(() => {
+    const btn = [...document.querySelector('#wanalisis-overlay').shadowRoot.querySelectorAll('button')].find((b) => /Download again|Descargar de nuevo/.test(b.textContent));
+    btn.click();
+  });
+  assert.match((await dlAgain).suggestedFilename(), /^whatsapp-export-\d{8}-\d{4}\.zip$/);
+
   // Sin chats en el rango: boton deshabilitado con explicacion.
   await panel.click('#primary');
   await panel.waitForSelector('#view-select:not([hidden])');
@@ -533,9 +579,14 @@ try {
   await wa.evaluate(() => localStorage.setItem('wa-export:last-run', JSON.stringify({ '5215599999999@c.us': 123 })));
 
   // ---------- Las opciones se recuerdan; el registro antiguo se migra ----------
+  await panel.click('#primary'); // Nueva exportacion
+  await panel.waitForSelector('#view-select:not([hidden])');
+  await panel.selectOption('#period', 'new');
+  assert.match(await panel.textContent('#d-hint'), /Descargar de nuevo/);
   await panel.close();
   panel = await openPanel(context, extId);
   assert.equal(await panel.inputValue('#lang'), 'es', 'recuerda el idioma');
+  assert.equal(await panel.inputValue('#period'), 'new', 'recuerda "Solo lo nuevo" al reabrir');
   assert.equal(await panel.textContent('#primary'), 'Exportar 4 chats');
   assert.equal(await panel.locator('input[name="fmt"][value="csv"]').isChecked(), false);
   assert.equal(await panel.locator('input[name="fmt"][value="txt"]').isChecked(), true);

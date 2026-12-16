@@ -148,6 +148,7 @@ const I18N = {
     cancelledTitle: 'Export cancelled',
     stoppedTitle: 'The export stopped',
     savedTo: 'The file was saved to your Downloads folder.',
+    notDownloaded: 'If the file is not in your Downloads folder, click "Download again" in the WhatsApp Web tab. Chrome sometimes blocks repeated automatic downloads.',
     partialSaved: 'What was exported up to that point was downloaded.',
   },
   es: {
@@ -283,6 +284,7 @@ const I18N = {
     cancelledTitle: 'Exportación cancelada',
     stoppedTitle: 'La exportación se detuvo',
     savedTo: 'El archivo se guardó en tu carpeta de Descargas.',
+    notDownloaded: 'Si el archivo no está en tu carpeta de Descargas, haz clic en "Descargar de nuevo" en la pestaña de WhatsApp Web. Chrome a veces bloquea descargas automáticas repetidas.',
     partialSaved: 'Se descargó lo exportado hasta ese momento.',
   },
 };
@@ -318,6 +320,7 @@ const ui = {
   visible: [],
   rendered: 0,
   lastExportAt: 0,
+  lastRunLoaded: false, // hasta leer el registro no se puede saber si "Solo lo nuevo" aplica
   lastRun: { at: 0, chats: {} },
   formatsUsed: new Set(['json']),
   view: '',
@@ -474,6 +477,7 @@ async function loadChats() {
     }
     ui.lastRun = (await chrome.storage.local.get(LAST_RUN_KEY))[LAST_RUN_KEY] || { at: 0, chats: {} };
     ui.lastExportAt = ui.lastRun.at || 0;
+    ui.lastRunLoaded = true;
     ui.chats = res.chats.map((c) => {
       const lastT = ui.lastRun.chats[c.id] || 0;
       return { ...c, hasNew: lastT ? c.t > lastT : false };
@@ -850,7 +854,7 @@ function toExportOptions(o) {
 
 function updatePeriodState() {
   const opt = $('period').querySelector('option[value="new"]');
-  opt.disabled = !ui.lastExportAt;
+  opt.disabled = ui.lastRunLoaded && !ui.lastExportAt;
   if (opt.disabled && $('period').value === 'new') $('period').value = 'all';
   const period = $('period').value;
   $('since-cell').hidden = period !== 'since';
@@ -1070,6 +1074,8 @@ function renderDone(s) {
   $('d-file-card').hidden = !s.fileName;
   $('d-file').textContent = s.fileName || '';
   $('d-size').textContent = fmtBytes(s.fileSize);
+  $('d-hint').hidden = !s.fileName;
+  $('d-hint').textContent = t('notDownloaded');
   $('d-chats').textContent = fmtNum(s.done);
   $('d-msgs').textContent = fmtNum(s.messagesTotal);
   $('d-time').textContent = fmtDuration((s.finishedAt || Date.now()) - (s.startedAt || Date.now()));
@@ -1102,6 +1108,11 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 
 (async () => {
   const stored = (await chrome.storage.local.get(STORAGE_KEY))[STORAGE_KEY];
+  // El registro de la ultima exportacion se lee antes de aplicar las opciones guardadas,
+  // para no reiniciar "Solo lo nuevo" a "Todo el historial" al abrir el panel.
+  ui.lastRun = (await chrome.storage.local.get(LAST_RUN_KEY))[LAST_RUN_KEY] || { at: 0, chats: {} };
+  ui.lastExportAt = ui.lastRun.at || 0;
+  ui.lastRunLoaded = true;
   if (stored) writeOptions(stored);
   applyLanguage($('lang').value);
   await connect();

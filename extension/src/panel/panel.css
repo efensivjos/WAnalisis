@@ -127,6 +127,7 @@ button { font: inherit; color: inherit; }
 /* ---------- Listas agrupadas ---------- */
 .group { background: var(--cell); border-radius: 10px; overflow: hidden; margin: 0; padding: 0; list-style: none; }
 .group + .group { margin-top: 20px; }
+.section-footer + .group { margin-top: 20px; }
 .cell {
   position: relative; display: flex; align-items: center; gap: 12px;
   min-height: 44px; padding: 10px 16px; margin: 0;
