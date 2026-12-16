@@ -189,6 +189,11 @@ button.cell:active { background: var(--cell-pressed); }
 .date-text.empty { color: var(--blue); }
 .date-field:focus-within .date-text { box-shadow: 0 0 0 3px var(--focus); }
 
+/* Boton de carpeta (destino) */
+.folder-btn { flex: none; max-width: 60%; border: 0; padding: 4px 10px; border-radius: 8px; background: var(--fill); color: var(--label); font: inherit; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.folder-btn.empty { color: var(--blue); }
+.folder-btn:focus-visible { outline: 3px solid var(--focus); }
+
 /* Boton de informacion y tooltip */
 .section-header { display: flex; align-items: center; gap: 4px; }
 .cell-title { display: flex; align-items: center; gap: 4px; }

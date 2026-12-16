@@ -90,6 +90,7 @@ const I18N = {
     tipSystem: 'Encryption notices, group changes, calls and deleted messages.',
     tipOnlyLoaded: 'Does not ask WhatsApp for older history: exports only what is already loaded. Faster, but it may be incomplete.',
     conn: {
+      folderDenied: 'Access to the folder was not allowed',
       connecting: 'Connecting',
       noTab: 'WhatsApp Web is not open',
       inactive: 'Extension not active in the tab',
@@ -138,6 +139,7 @@ const I18N = {
       loading: 'Loading history',
       reading: 'Reading messages',
       zipping: 'Creating ZIP',
+      writing: 'Saving files to the folder',
       cancelling: 'Cancelling: what is done so far will be downloaded',
       starting: 'Starting',
     },
@@ -147,6 +149,20 @@ const I18N = {
     doneTitle: 'Export ready',
     cancelledTitle: 'Export cancelled',
     stoppedTitle: 'The export stopped',
+    destination: 'Destination',
+    destZip: 'ZIP in Downloads',
+    destFolder: 'Folder',
+    folderLabel: 'Folder',
+    chooseFolder: 'Choose folder',
+    tipDestination: 'ZIP in Downloads: one file per export. Folder: the files are saved unzipped in a folder you choose once (for example your Claude projects folder) and are updated with every export, so Claude can read them directly.',
+    folderNote: (n) => `Files go to ${n}/WhatsApp and are updated with every export: new messages are added, nothing is deleted. JSON is always saved there. Keep this panel open while exporting.`,
+    problemFolder: 'Choose a folder',
+    folderDenied: 'Access to the folder was not allowed',
+    savedToFolder: 'The files were updated in the folder.',
+    folderHint: 'Claude can read them directly from that folder. index.json lists every chat.',
+    folderSummary: (chats, added) => `${fmtNum(chats)} ${chats === 1 ? 'chat' : 'chats'} updated, ${fmtNum(added)} new ${added === 1 ? 'message' : 'messages'}`,
+    folderWriteError: (m) => `Could not write to the folder: ${m}`,
+    nextStepFolder: (label) => `Open ${label} from Claude (for example in a project or a Claude Code session that uses that folder). Start with index.json and the .txt files.`,
     savedTo: 'The file was saved to your Downloads folder.',
     notDownloaded: 'If the file is not in your Downloads folder, click "Download again" in the WhatsApp Web tab. Chrome sometimes blocks repeated automatic downloads.',
     partialSaved: 'What was exported up to that point was downloaded.',
@@ -226,6 +242,7 @@ const I18N = {
     tipSystem: 'Avisos de cifrado, cambios en grupos, llamadas y mensajes eliminados.',
     tipOnlyLoaded: 'No pide historial antiguo a WhatsApp: exporta solo lo que ya está cargado. Es más rápido, pero puede quedar incompleto.',
     conn: {
+      folderDenied: 'No se permitió el acceso a la carpeta',
       connecting: 'Conectando',
       noTab: 'WhatsApp Web no está abierto',
       inactive: 'Extensión sin activar en la pestaña',
@@ -274,6 +291,7 @@ const I18N = {
       loading: 'Cargando historial',
       reading: 'Leyendo mensajes',
       zipping: 'Generando ZIP',
+      writing: 'Guardando archivos en la carpeta',
       cancelling: 'Cancelando: se descargará lo exportado hasta ahora',
       starting: 'Iniciando',
     },
@@ -283,6 +301,20 @@ const I18N = {
     doneTitle: 'Exportación lista',
     cancelledTitle: 'Exportación cancelada',
     stoppedTitle: 'La exportación se detuvo',
+    destination: 'Destino',
+    destZip: 'ZIP en Descargas',
+    destFolder: 'Carpeta',
+    folderLabel: 'Carpeta',
+    chooseFolder: 'Elegir carpeta',
+    tipDestination: 'ZIP en Descargas: un archivo por exportación. Carpeta: los archivos se guardan descomprimidos en una carpeta que eliges una vez (por ejemplo, tu carpeta de proyectos de Claude) y se actualizan en cada exportación, para que Claude los lea directamente.',
+    folderNote: (n) => `Los archivos van a ${n}/WhatsApp y se actualizan en cada exportación: se agregan los mensajes nuevos y no se borra nada. JSON siempre se guarda ahí. Deja este panel abierto mientras exporta.`,
+    problemFolder: 'Elige una carpeta',
+    folderDenied: 'No se permitió el acceso a la carpeta',
+    savedToFolder: 'Los archivos se actualizaron en la carpeta.',
+    folderHint: 'Claude puede leerlos directamente desde esa carpeta. index.json lista todos los chats.',
+    folderSummary: (chats, added) => `${fmtNum(chats)} ${chats === 1 ? 'chat actualizado' : 'chats actualizados'}, ${fmtNum(added)} ${added === 1 ? 'mensaje nuevo' : 'mensajes nuevos'}`,
+    folderWriteError: (m) => `No se pudo escribir en la carpeta: ${m}`,
+    nextStepFolder: (label) => `Abre ${label} desde Claude (por ejemplo, en un proyecto o una sesión de Claude Code que use esa carpeta). Empieza por index.json y los archivos .txt.`,
     savedTo: 'El archivo se guardó en tu carpeta de Descargas.',
     notDownloaded: 'Si el archivo no está en tu carpeta de Descargas, haz clic en "Descargar de nuevo" en la pestaña de WhatsApp Web. Chrome a veces bloquea descargas automáticas repetidas.',
     partialSaved: 'Se descargó lo exportado hasta ese momento.',
@@ -328,6 +360,7 @@ const ui = {
   ticker: null,
   retryTimer: null,
   conn: { kind: '', key: 'connecting', arg: null },
+  folderRun: null, // escritura en curso hacia la carpeta elegida
   connect: null,
 };
 
@@ -348,6 +381,7 @@ function applyLanguage(lang) {
   if (ui.connect) renderConnect();
   updatePeriodState();
   updateSpeedHint();
+  updateDestState();
   renderDateFields();
   if (ui.chats.length) applyFilter();
   if (ui.view === 'progress' && ui.state) renderProgress(ui.state);
@@ -793,6 +827,7 @@ document.addEventListener('keydown', (e) => {
 function readOptions() {
   return {
     lang: $('lang').value,
+    dest: $('dest').value,
     formats: [...document.querySelectorAll('input[name="fmt"]:checked')].map((i) => i.value),
     period: $('period').value,
     since: $('since').value || null,
@@ -807,6 +842,7 @@ function readOptions() {
 
 function writeOptions(o) {
   if (o.lang) $('lang').value = o.lang === 'es' ? 'es' : 'en';
+  if (o.dest === 'folder' && FOLDER_SUPPORTED) $('dest').value = 'folder';
   if (Array.isArray(o.formats) && o.formats.length) {
     for (const i of document.querySelectorAll('input[name="fmt"]')) i.checked = o.formats.includes(i.value);
   }
@@ -835,7 +871,9 @@ function toExportOptions(o) {
   const speed = SPEEDS[o.speed] || SPEEDS.normal;
   return {
     lang: o.lang,
-    formats: o.formats,
+    formats: o.dest === 'folder' ? [...new Set(['json', ...o.formats])] : o.formats,
+    destination: o.dest,
+    folderLabel: o.dest === 'folder' ? folderLabel() : '',
     chatIds: exportTargets().map((c) => c.id),
     includeGroups: o.includeGroups,
     activityDays: o.activityDays,
@@ -938,11 +976,333 @@ function updateCta() {
   else if (!ui.pool.length) problem = t('problemNoChats');
   else if (ui.selected.size && !n) problem = t('problemSelectedHidden');
   else if (!n) problem = t('problemNoVisible');
+  else if (o.dest === 'folder' && !folder.handle) problem = t('problemFolder');
   else if (!o.formats.length) problem = t('problemFormat');
   else if (o.period === 'since' && !o.since) problem = t('problemSince');
   btn.disabled = !!problem;
   const count = n === 1 ? 1 : fmtNum(n);
   btn.textContent = problem || (ui.selected.size ? L.exportSelected(count) : L.exportN(count));
+}
+
+// ------------------------------------------------------------------
+// Destino "carpeta": escribe los archivos descomprimidos en una carpeta local
+// elegida por el usuario (File System Access API) y los actualiza en cada exportacion.
+// ------------------------------------------------------------------
+
+const F = globalThis.__WAFormat;
+const FOLDER_SUPPORTED = typeof window.showDirectoryPicker === 'function';
+const FOLDER_SUBDIR = 'WhatsApp';
+const folder = { handle: null };
+
+if (!FOLDER_SUPPORTED) $('dest-cell').hidden = true;
+
+/** Almacen minimo en IndexedDB: la referencia a la carpeta no cabe en chrome.storage. */
+function idb() {
+  return new Promise((resolve, reject) => {
+    const r = indexedDB.open('wanalisis', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('kv');
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  });
+}
+
+async function idbGet(key) {
+  const db = await idb();
+  return new Promise((resolve, reject) => {
+    const r = db.transaction('kv').objectStore('kv').get(key);
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  });
+}
+
+async function idbSet(key, value) {
+  const db = await idb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('kv', 'readwrite');
+    tx.objectStore('kv').put(value, key);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+async function loadSavedFolder() {
+  if (!FOLDER_SUPPORTED) return;
+  try {
+    folder.handle = (await idbGet('folder')) || null;
+  } catch {
+    folder.handle = null;
+  }
+}
+
+const folderLabel = () => (folder.handle ? `${folder.handle.name}/${FOLDER_SUBDIR}` : '');
+
+function updateDestState() {
+  const isFolder = $('dest').value === 'folder';
+  $('folder-cell').hidden = !isFolder;
+  const btn = $('choose-folder');
+  btn.textContent = folder.handle ? folder.handle.name : t('chooseFolder');
+  btn.classList.toggle('empty', !folder.handle);
+  btn.title = folder.handle ? t('chooseFolder') : '';
+  $('folder-note').hidden = !(isFolder && folder.handle);
+  if (folder.handle) $('folder-note').textContent = L.folderNote(folder.handle.name);
+}
+
+$('dest').addEventListener('change', () => {
+  updateDestState();
+  saveOptions();
+});
+
+$('choose-folder').addEventListener('click', async () => {
+  try {
+    const handle = await window.showDirectoryPicker({ id: 'wanalisis', mode: 'readwrite', startIn: 'desktop' });
+    folder.handle = handle;
+    await idbSet('folder', handle);
+  } catch {
+    /* el usuario cancelo el selector */
+  }
+  updateDestState();
+  updateCta();
+});
+
+/** Chrome puede pedir confirmar el acceso una vez por sesion; requiere un clic del usuario. */
+async function ensureFolderPermission() {
+  const h = folder.handle;
+  if (!h) return false;
+  if (typeof h.queryPermission !== 'function') return true;
+  if ((await h.queryPermission({ mode: 'readwrite' })) === 'granted') return true;
+  try {
+    return (await h.requestPermission({ mode: 'readwrite' })) === 'granted';
+  } catch {
+    return false;
+  }
+}
+
+async function writeText(dir, name, text) {
+  const fh = await dir.getFileHandle(name, { create: true });
+  const w = await fh.createWritable();
+  await w.write(text);
+  await w.close();
+}
+
+async function readJson(dir, name) {
+  try {
+    const fh = await dir.getFileHandle(name);
+    return JSON.parse(await (await fh.getFile()).text());
+  } catch {
+    return null;
+  }
+}
+
+async function subdir(root, name, create) {
+  try {
+    return await root.getDirectoryHandle(name, { create });
+  } catch {
+    return null;
+  }
+}
+
+/** Prepara la escritura y abre el canal por el que la pagina envia los mensajes de cada chat. */
+async function startFolderRun(opts) {
+  endFolderRun();
+  const root = await folder.handle.getDirectoryHandle(FOLDER_SUBDIR, { create: true });
+  const formats = new Set(opts.formats);
+  // JSON siempre (es la base para agregar mensajes en la siguiente exportacion). TXT y CSV
+  // se escriben si se eligieron o si ya existian, para que no queden desactualizados.
+  const dirs = {
+    json: await subdir(root, 'json', true),
+    txt: await subdir(root, 'txt', formats.has('txt')),
+    csv: await subdir(root, 'csv', formats.has('csv')),
+  };
+  const bases = new Map();
+  for await (const [name, h] of dirs.json.entries()) {
+    if (h.kind === 'file' && name.endsWith('.json')) bases.set(name.slice(0, -5).split('__').pop(), name.slice(0, -5));
+  }
+  const run = {
+    root,
+    dirs,
+    bases,
+    lang: opts.lang,
+    exportedAtUnix: Math.floor(Date.now() / 1000),
+    buffers: new Map(),
+    queue: Promise.resolve(),
+    written: new Map(),
+    added: 0,
+    error: '',
+    finished: false,
+    finalState: null,
+    port: chrome.tabs.connect(ui.tab.id, { name: 'wa-export-data' }),
+  };
+  run.port.onMessage.addListener((msg) => onFolderData(run, msg));
+  ui.folderRun = run;
+}
+
+function endFolderRun() {
+  if (!ui.folderRun) return;
+  try {
+    ui.folderRun.port.disconnect();
+  } catch {
+    /* ya cerrado */
+  }
+  ui.folderRun = null;
+}
+
+function onFolderData(run, msg) {
+  if (ui.folderRun !== run || !msg) return;
+  const fail = (e) => {
+    run.error = run.error || e.message || String(e);
+  };
+  if (msg.kind === 'chat') {
+    const buf = run.buffers.get(msg.id) || [];
+    for (const m of msg.messages) buf.push(m);
+    if (!msg.last) {
+      run.buffers.set(msg.id, buf);
+      return;
+    }
+    run.buffers.delete(msg.id);
+    run.queue = run.queue.then(() => writeChat(run, msg, buf)).catch(fail);
+  } else if (msg.kind === 'done') {
+    run.queue = run.queue
+      .then(() => finishFolder(run, msg))
+      .catch(fail)
+      .then(() => {
+        run.finished = true;
+        maybeFinishFolderRun();
+      });
+  }
+}
+
+/**
+ * Nombre de archivo solo con caracteres simples (sin acentos ni emojis): algunos sistemas de
+ * archivos y herramientas fallan con ellos. El nombre real del chat queda dentro del archivo.
+ */
+function asciiBase(base) {
+  const cut = base.lastIndexOf('__');
+  const name = (cut >= 0 ? base.slice(0, cut) : base)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^\x20-\x7e]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return `${name || 'chat'}${cut >= 0 ? base.slice(cut) : ''}`;
+}
+
+/** Agrega los mensajes nuevos de un chat a lo que ya habia en la carpeta y reescribe sus archivos. */
+async function writeChat(run, msg, incoming) {
+  if (run.error) return;
+  const key = msg.id.split('@')[0];
+  const base = run.bases.get(key) || asciiBase(msg.base); // un chat renombrado conserva su archivo
+  run.bases.set(key, base);
+  const previous = (await readJson(run.dirs.json, `${base}.json`))?.messages || [];
+  const byId = new Map(previous.map((m) => [m.id, m]));
+  let added = 0;
+  for (const m of incoming) {
+    if (!byId.has(m.id)) added++;
+    byId.set(m.id, m);
+  }
+  const merged = [...byId.values()].sort((a, b) => a.timestamp - b.timestamp);
+  const info = msg.info;
+  const exportedAt = F.isoLocal(run.exportedAtUnix);
+  const files = { json: `json/${base}.json` };
+  await writeText(run.dirs.json, `${base}.json`, JSON.stringify({ chat: info, exported_at: exportedAt, message_count: merged.length, messages: merged }));
+  if (run.dirs.txt) {
+    await writeText(run.dirs.txt, `${base}.txt`, F.transcript(info, merged, run.exportedAtUnix, run.lang));
+    files.txt = `txt/${base}.txt`;
+  }
+  if (run.dirs.csv) {
+    let rows = F.csvHeader();
+    for (const m of merged) rows += F.messageCsvRow(info, m);
+    await writeText(run.dirs.csv, `${base}.csv`, rows);
+    files.csv = `csv/${base}.csv`;
+  }
+  run.added += added;
+  run.written.set(msg.id, {
+    id: msg.id,
+    name: info.name,
+    kind: info.kind,
+    archived: !!info.archived,
+    message_count: merged.length,
+    first_message: merged[0]?.datetime || null,
+    last_message: merged[merged.length - 1]?.datetime || null,
+    files,
+  });
+}
+
+/** Cierra la exportacion: indice combinado, CSV de todos los chats, ayuda y registro de "Solo lo nuevo". */
+async function finishFolder(run, msg) {
+  if (run.error) return;
+  const T = F.TEXT[run.lang] || F.TEXT.en;
+  const other = F.TEXT[run.lang === 'es' ? 'en' : 'es'];
+
+  // index.json: se conservan los chats de exportaciones anteriores y se actualizan los de esta.
+  const old = await readJson(run.root, 'index.json');
+  const chats = new Map((old?.chats || []).map((c) => [c.id, c]));
+  for (const e of msg.index || []) {
+    const w = run.written.get(e.id);
+    if (w) chats.set(e.id, e.error ? { ...w, error: e.error } : w);
+    else if (e.error && chats.has(e.id)) chats.set(e.id, { ...chats.get(e.id), error: e.error });
+  }
+  const list = [...chats.values()].sort((a, b) => String(b.last_message || '').localeCompare(String(a.last_message || '')));
+  await writeText(
+    run.root,
+    'index.json',
+    JSON.stringify(
+      {
+        updated_at: F.isoLocal(Math.floor(Date.now() / 1000)),
+        tool: 'WAnalisis Chrome extension',
+        account: msg.account || old?.account || null,
+        chat_count: list.length,
+        message_count: list.reduce((n, c) => n + (c.message_count || 0), 0),
+        last_export: { complete: !!msg.complete, chats_updated: run.written.size, messages_added: run.added, options: msg.options || null },
+        chats: list,
+      },
+      null,
+      2
+    )
+  );
+
+  // CSV de todos los chats, a partir de los CSV por chat (se escribe en flujo).
+  if (run.dirs.csv) {
+    const names = [];
+    for await (const [name, h] of run.dirs.csv.entries()) if (h.kind === 'file' && name.endsWith('.csv')) names.push(name);
+    names.sort();
+    const fh = await run.root.getFileHandle(T.allCsv, { create: true });
+    const w = await fh.createWritable();
+    await w.write(F.csvHeader());
+    for (const name of names) {
+      const text = await (await (await run.dirs.csv.getFileHandle(name)).getFile()).text();
+      const nl = text.indexOf('\n');
+      if (nl >= 0 && nl < text.length - 1) await w.write(text.slice(nl + 1));
+    }
+    await w.close();
+    if (other.allCsv !== T.allCsv) await run.root.removeEntry(other.allCsv).catch(() => {});
+  }
+
+  const present = new Set(['json', ...(run.dirs.txt ? ['txt'] : []), ...(run.dirs.csv ? ['csv'] : [])]);
+  await writeText(run.root, T.readmeName, F.readme(present, run.lang));
+  if (other.readmeName !== T.readmeName) await run.root.removeEntry(other.readmeName).catch(() => {});
+
+  // "Solo lo nuevo": solo cuando la exportacion termino completa y todo se escribio.
+  if (msg.complete && msg.newLast) await saveLastRunFromPanel(msg.newLast);
+}
+
+async function saveLastRunFromPanel(data) {
+  const stored = (await chrome.storage.local.get(LAST_RUN_KEY))[LAST_RUN_KEY] || { at: 0, chats: {} };
+  const chats = { ...stored.chats };
+  for (const [id, ts] of Object.entries(data.chats || {})) {
+    if (typeof ts === 'number') chats[id] = Math.max(chats[id] || 0, ts);
+  }
+  const record = { at: Math.max(stored.at || 0, data.at || 0), chats };
+  await chrome.storage.local.set({ [LAST_RUN_KEY]: record });
+  ui.lastRun = record;
+  ui.lastExportAt = record.at;
+}
+
+function maybeFinishFolderRun() {
+  const run = ui.folderRun;
+  if (!run || !run.finished || !run.finalState) return;
+  const s = { ...run.finalState, folder: { chats: run.written.size, added: run.added, error: run.error } };
+  endFolderRun();
+  renderDone(s);
 }
 
 // ------------------------------------------------------------------
@@ -959,10 +1319,20 @@ $('primary').addEventListener('click', async () => {
   ui.formatsUsed = new Set(opts.formats);
   $('primary').disabled = true;
   try {
+    if (opts.destination === 'folder') {
+      // El permiso se pide aqui porque Chrome lo exige dentro de un clic del usuario.
+      if (!(await ensureFolderPermission())) {
+        $('primary').disabled = false;
+        setConn('bad', 'folderDenied');
+        return;
+      }
+      await startFolderRun(opts);
+    }
     const res = await rpc('start', { options: opts });
     if (res && res.ok === false) throw new Error(res.error);
     renderProgress({ status: 'running', phase: 'starting', total: opts.chatIds.length, done: 0, messagesTotal: 0, active: [], recent: [], errors: [], startedAt: Date.now() });
   } catch (e) {
+    endFolderRun();
     $('primary').disabled = false;
     setConn('bad', 'startFailed', e.message);
   }
@@ -1076,10 +1446,16 @@ function renderDone(s) {
   $('d-size').textContent = fmtBytes(s.fileSize);
   $('d-hint').hidden = !s.fileName;
   $('d-hint').textContent = t('notDownloaded');
+  if (s.folder) {
+    if (ok) $('d-sub').textContent = t('savedToFolder');
+    if (s.folder.error) $('d-sub').textContent = L.folderWriteError(s.folder.error);
+    $('d-size').textContent = L.folderSummary(s.folder.chats, s.folder.added); // numeros: el texto decide singular o plural
+    $('d-hint').textContent = t('folderHint');
+  }
   $('d-chats').textContent = fmtNum(s.done);
   $('d-msgs').textContent = fmtNum(s.messagesTotal);
   $('d-time').textContent = fmtDuration((s.finishedAt || Date.now()) - (s.startedAt || Date.now()));
-  $('next-step').textContent = L.nextStepText(ui.formatsUsed);
+  $('next-step').textContent = s.folder ? L.nextStepFolder(s.fileName) : L.nextStepText(ui.formatsUsed);
   renderErrors('d', s);
   setConn('ok', 'ok');
 }
@@ -1090,7 +1466,16 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
   if (ui.tab && sender.tab.id !== ui.tab.id) return;
   const s = msg.state;
   if (s.status === 'running') renderProgress(s);
-  else if (ui.view === 'progress' && ['done', 'cancelled', 'error'].includes(s.status)) renderDone(s);
+  else if (ui.view === 'progress' && ['done', 'cancelled', 'error'].includes(s.status)) {
+    if (ui.folderRun) {
+      // Modo carpeta: se muestra el resultado cuando el panel termina de escribir.
+      ui.folderRun.finalState = s;
+      $('p-phase').textContent = L.phase.writing;
+      maybeFinishFolderRun();
+    } else {
+      renderDone(s);
+    }
+  }
 });
 
 // Reconectar si la pestana de WhatsApp se abre, recarga o cierra.
@@ -1113,6 +1498,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   ui.lastRun = (await chrome.storage.local.get(LAST_RUN_KEY))[LAST_RUN_KEY] || { at: 0, chats: {} };
   ui.lastExportAt = ui.lastRun.at || 0;
   ui.lastRunLoaded = true;
+  await loadSavedFolder();
   if (stored) writeOptions(stored);
   applyLanguage($('lang').value);
   await connect();

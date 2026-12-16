@@ -14,6 +14,9 @@
   'use strict';
 
   if (window.__WAExport) return;
+  // Formatos y textos compartidos con el panel (content script anterior en el manifest).
+  const F = window.__WAFormat;
+  if (!F) return;
 
   const SRC_EXT = 'wa-export-ext';
   const SRC_PAGE = 'wa-export-page';
@@ -49,6 +52,8 @@
     activityDays: 0, // 0 = cualquier fecha; N = solo chats con ultimo mensaje en los ultimos N dias
     activitySince: null, // 'YYYY-MM-DD': solo chats con ultimo mensaje en esa fecha o despues
     lang: 'en', // 'en' | 'es': idioma de los textos legibles (TXT, ayuda, nombres de archivo)
+    destination: 'zip', // 'zip' (descarga) | 'folder' (el panel escribe en la carpeta elegida)
+    folderLabel: '', // nombre de la carpeta para mostrar al terminar
     includeArchived: true,
     includeSystem: false,
     nameFilter: '',
@@ -59,148 +64,8 @@
     maxStalls: 3,
   };
 
-  // ------------------------------------------------------------------
-  // Textos en ingles y espanol (exportacion e indicador en la pagina)
-  // ------------------------------------------------------------------
-
-  const TEXT = {
-    en: {
-      lang: 'en',
-      locale: 'en-US',
-      me: 'Me',
-      chat: 'Chat',
-      kind: { individual: 'individual chat', group: 'group', channel: 'channel', broadcast: 'broadcast' },
-      media: { image: 'image', video: 'video', gif: 'GIF', ptv: 'video', audio: 'audio', ptt: 'voice note', sticker: 'sticker', document: 'document' },
-      file: 'file',
-      forwarded: 'forwarded',
-      repliesTo: 'replying to',
-      aMessage: 'a message',
-      location: 'location',
-      contact: 'contact',
-      poll: 'poll',
-      participants: 'Participants',
-      messages: 'Messages',
-      fromTo: (a, b) => `from ${a} to ${b}`,
-      exported: 'Exported',
-      allCsv: 'all_messages.csv',
-      readmeName: 'README.txt',
-      loadingHistory: 'loading history',
-      timeout: (what) => `timed out while ${what}`,
-      incomplete: (why) => `incomplete history: ${why}`,
-      noAccess:
-        "Could not access WhatsApp Web data. Make sure you are signed in and the chat list is loaded. If it is, WhatsApp may have changed its internal modules (MODULES in exporter.js).",
-      alreadyRunning: 'An export is already running.',
-      zipTooLarge: 'The ZIP would exceed 4 GB or 65,534 files. Export in parts (filter by date or by chats).',
-      cancelledByUser: 'Cancelled by the user.',
-      ov: {
-        exporting: 'Exporting chats',
-        ready: 'Export ready',
-        cancelled: 'Export cancelled',
-        failed: 'Export failed',
-        cancel: 'Cancel',
-        minimize: 'Minimize',
-        hide: 'Hide',
-        progress: (d, t, m) => `${d} of ${t} chats, ${m} messages`,
-        loaded: (n, c) => `${n}: ${c} messages loaded`,
-        summary: (m, c) => `${m} messages from ${c} chats`,
-        partial: (f) => `Partial: ${f}`,
-        downloadAgain: 'Download again',
-        pill: (p, m) => `${p}%, ${m} messages`,
-        phase: { connecting: 'Connecting to WhatsApp Web', loading: 'Loading history', reading: 'Reading messages', zipping: 'Creating ZIP', cancelling: 'Cancelling: what is done so far will be downloaded' },
-      },
-      readme: (f) => [
-        'WhatsApp Web chat export (WAnalisis)',
-        '',
-        'Contents:',
-        '  index.json            Chat list with message counts, dates and file paths.',
-        ...(f.has('txt') ? ['  txt/<chat>.txt        Readable transcript per chat. The format that uses the fewest tokens in Claude.'] : []),
-        ...(f.has('json') ? ['  json/<chat>.json      One file per chat: chat metadata and message list.'] : []),
-        ...(f.has('csv') ? ['  csv/<chat>.csv        One file per chat (UTF-8 with BOM, opens in Excel).', '  all_messages.csv      Every message from every chat in a single table.'] : []),
-        '',
-        'Message fields (JSON/CSV):',
-        '  datetime     Local date and time (ISO 8601).',
-        '  timestamp    Unix seconds.',
-        '  sender_name  Sender (your configured name when from_me = true).',
-        '  type         chat (text), image, video, audio, ptt (voice note), document, sticker, location, ...',
-        '  text         Text or caption. Media files are not included, only their metadata.',
-        '  quoted_*     The message being replied to, if any.',
-        '',
-        'Tips for Claude:',
-        '  - To read conversations, upload the .txt files of the chats you care about.',
-        '  - For quantitative analysis (who writes most, times, trends), use all_messages.csv.',
-        '  - index.json gives the overview to decide which chats to review.',
-        '',
-      ],
-    },
-    es: {
-      lang: 'es',
-      locale: 'es-ES',
-      me: 'Yo',
-      chat: 'Chat',
-      kind: { individual: 'chat individual', group: 'grupo', channel: 'canal', broadcast: 'difusión' },
-      media: { image: 'imagen', video: 'video', gif: 'GIF', ptv: 'video', audio: 'audio', ptt: 'nota de voz', sticker: 'sticker', document: 'documento' },
-      file: 'archivo',
-      forwarded: 'reenviado',
-      repliesTo: 'responde a',
-      aMessage: 'un mensaje',
-      location: 'ubicación',
-      contact: 'contacto',
-      poll: 'encuesta',
-      participants: 'Participantes',
-      messages: 'Mensajes',
-      fromTo: (a, b) => `del ${a} al ${b}`,
-      exported: 'Exportado',
-      allCsv: 'todos_los_mensajes.csv',
-      readmeName: 'LEEME.txt',
-      loadingHistory: 'cargar historial',
-      timeout: (what) => `tiempo de espera agotado al ${what}`,
-      incomplete: (why) => `historial incompleto: ${why}`,
-      noAccess:
-        'No se pudo acceder a los datos de WhatsApp Web. Verifica que la sesión esté iniciada y la lista de chats cargada. Si ya lo está, WhatsApp pudo cambiar sus módulos internos (MODULES en exporter.js).',
-      alreadyRunning: 'Ya hay una exportación en curso.',
-      zipTooLarge: 'El ZIP superaría 4 GB o 65 534 archivos. Exporta por partes (filtra por fecha o por chats).',
-      cancelledByUser: 'Cancelada por el usuario.',
-      ov: {
-        exporting: 'Exportando chats',
-        ready: 'Exportación lista',
-        cancelled: 'Exportación cancelada',
-        failed: 'Error al exportar',
-        cancel: 'Cancelar',
-        minimize: 'Minimizar',
-        hide: 'Ocultar',
-        progress: (d, t, m) => `${d} de ${t} chats, ${m} mensajes`,
-        loaded: (n, c) => `${n}: ${c} mensajes cargados`,
-        summary: (m, c) => `${m} mensajes de ${c} chats`,
-        partial: (f) => `Parcial: ${f}`,
-        downloadAgain: 'Descargar de nuevo',
-        pill: (p, m) => `${p}%, ${m} mensajes`,
-        phase: { connecting: 'Conectando con WhatsApp Web', loading: 'Cargando historial', reading: 'Leyendo mensajes', zipping: 'Generando ZIP', cancelling: 'Cancelando: se descargará lo exportado hasta ahora' },
-      },
-      readme: (f) => [
-        'Exportación de chats de WhatsApp Web (WAnalisis)',
-        '',
-        'Contenido:',
-        '  index.json               Lista de chats con conteo de mensajes, fechas y rutas de archivos.',
-        ...(f.has('txt') ? ['  txt/<chat>.txt           Transcripción legible por chat. Es el formato con menos tokens para Claude.'] : []),
-        ...(f.has('json') ? ['  json/<chat>.json         Un archivo por chat: metadatos del chat y lista de mensajes.'] : []),
-        ...(f.has('csv') ? ['  csv/<chat>.csv           Un archivo por chat (UTF-8 con BOM, compatible con Excel).', '  todos_los_mensajes.csv   Todos los mensajes de todos los chats en una sola tabla.'] : []),
-        '',
-        'Campos de cada mensaje (JSON/CSV):',
-        '  datetime     Fecha y hora local (ISO 8601).',
-        '  timestamp    Segundos Unix.',
-        '  sender_name  Remitente (tu nombre configurado si from_me = true).',
-        '  type         chat (texto), image, video, audio, ptt (nota de voz), document, sticker, location, ...',
-        '  text         Texto o pie de foto. Los archivos multimedia no se incluyen, solo sus metadatos.',
-        '  quoted_*     Mensaje al que se respondió, si aplica.',
-        '',
-        'Sugerencias para Claude:',
-        '  - Para leer conversaciones, sube los .txt de los chats que te interesen.',
-        '  - Para análisis cuantitativo (quién escribe más, horarios, tendencias), usa todos_los_mensajes.csv.',
-        '  - index.json da el panorama general para decidir qué chats revisar.',
-        '',
-      ],
-    },
-  };
+  // Textos en ingles y espanol: definidos en src/shared/format.js (compartido con el panel).
+  const TEXT = F.TEXT;
 
   let T = TEXT.en; // idioma de la corrida en curso
 
@@ -267,20 +132,6 @@
       .replace(/^\.+/, '');
     return (s || 'chat').slice(0, max).trim();
   }
-
-  function csvCell(v) {
-    if (v === null || v === undefined) return '';
-    const s = typeof v === 'string' ? v : String(v);
-    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  }
-
-  const csvRow = (cells) => cells.map(csvCell).join(',') + '\r\n';
-
-  /**
-   * Texto libre para CSV: si empieza con = + - @ tabulador o retorno, Excel y Google Sheets
-   * lo ejecutarian como formula (inyeccion CSV). Se antepone un apostrofo, que la hoja oculta.
-   */
-  const safeText = (v) => (typeof v === 'string' && /^[=+\-@\t\r]/.test(v) ? `'${v}` : v);
 
   // ------------------------------------------------------------------
   // ZIP sin dependencias (deflate nativo via CompressionStream)
@@ -609,94 +460,8 @@
     return out;
   }
 
-  // ------------------------------------------------------------------
-  // Formatos de salida
-  // ------------------------------------------------------------------
-
-  const CSV_HEADER = [
-    'chat_id', 'chat_name', 'chat_type', 'message_id', 'datetime', 'timestamp',
-    'sender_name', 'sender_id', 'from_me', 'type', 'text', 'quoted_sender',
-    'quoted_text', 'forwarded', 'starred', 'media_mimetype', 'media_filename',
-    'latitude', 'longitude',
-  ];
-  const CSV_HEADER_BYTES = encoder.encode('﻿' + csvRow(CSV_HEADER));
-
-  function messageCsvRow(chat, m) {
-    return csvRow([
-      chat.id, safeText(chat.name), chat.kind, m.id, m.datetime, m.timestamp, safeText(m.sender_name),
-      m.sender_id, m.from_me ? 1 : 0, m.type, safeText(m.text), safeText(m.quoted_sender || ''),
-      safeText(m.quoted_text || ''), m.forwarded ? 1 : 0, m.starred ? 1 : 0,
-      m.media?.mimetype || '', safeText(m.media?.filename || ''), m.location?.lat ?? '',
-      m.location?.lng ?? '',
-    ]);
-  }
-
-  const trunc = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
-
-  /** Fecha legible: dia/mes/ano en espanol, mes/dia/ano en ingles. */
-  function fmtDate(unix, lang = T.lang) {
-    const d = new Date(unix * 1000);
-    const dd = pad(d.getDate());
-    const mm = pad(d.getMonth() + 1);
-    return lang === 'es' ? `${dd}/${mm}/${d.getFullYear()}` : `${mm}/${dd}/${d.getFullYear()}`;
-  }
-
-  /** Hora legible: 24 h en espanol, 12 h con AM/PM en ingles. */
-  function fmtTime(unix, lang = T.lang) {
-    const d = new Date(unix * 1000);
-    if (lang === 'es') return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-    return `${d.getHours() % 12 || 12}:${pad(d.getMinutes())} ${d.getHours() < 12 ? 'AM' : 'PM'}`;
-  }
-
-  function transcriptBody(m) {
-    const parts = [];
-    if (m.forwarded) parts.push(`[${T.forwarded}]`);
-    if (m.quoted_id) {
-      const who = m.quoted_sender || T.aMessage;
-      parts.push(m.quoted_text ? `[${T.repliesTo} ${who}: "${trunc(m.quoted_text.replace(/\s+/g, ' '), 80)}"]` : `[${T.repliesTo} ${who}]`);
-    }
-    if (m.media) {
-      let label = T.media[m.type] || T.file;
-      if (m.media.filename) label += `: ${m.media.filename}`;
-      else if (m.media.duration && (m.type === 'ptt' || m.type === 'audio' || m.type === 'video')) label += ` ${m.media.duration}s`;
-      parts.push(`[${label}]`);
-    } else if (m.type === 'location') {
-      parts.push(m.location ? `[${T.location} ${m.location.lat},${m.location.lng}]` : `[${T.location}]`);
-    } else if (m.type === 'vcard' || m.type === 'multi_vcard') {
-      parts.push(`[${T.contact}]`);
-    } else if (m.type === 'poll_creation') {
-      parts.push(`[${T.poll}${m.poll_options ? `: ${m.poll_options.join(' / ')}` : ''}]`);
-    } else if (m.type !== 'chat' && !m.text) {
-      parts.push(`[${m.type}]`);
-    }
-    if (m.text) parts.push(m.text.replace(/\r?\n/g, '\n    '));
-    return parts.join(' ');
-  }
-
-  /** Transcripcion compacta: la forma con menos tokens para que Claude la lea. */
-  function transcript(info, msgs, exportedAtUnix) {
-    const head = [`${T.chat}: ${info.name} (${T.kind[info.kind] || info.kind})`];
-    if (info.participants?.length) {
-      head.push(`${T.participants} (${info.participants.length}): ${info.participants.map((p) => p.name).join(', ')}`);
-    }
-    head.push(
-      msgs.length
-        ? `${T.messages}: ${msgs.length}, ${T.fromTo(fmtDate(msgs[0].timestamp), fmtDate(msgs[msgs.length - 1].timestamp))}`
-        : `${T.messages}: 0`
-    );
-    head.push(`${T.exported}: ${fmtDate(exportedAtUnix)} ${fmtTime(exportedAtUnix)}`);
-    const out = [head.join('\n')];
-    let day = '';
-    for (const m of msgs) {
-      const key = m.datetime.slice(0, 10);
-      if (key !== day) {
-        out.push(`\n--- ${fmtDate(m.timestamp)} ---`);
-        day = key;
-      }
-      out.push(`[${fmtTime(m.timestamp)}] ${m.sender_name}: ${transcriptBody(m)}`);
-    }
-    return out.join('\n') + '\n';
-  }
+  // Formatos de salida (CSV, transcripcion TXT, ayuda): src/shared/format.js.
+  const CSV_HEADER_BYTES = encoder.encode(F.csvHeader());
 
   // ------------------------------------------------------------------
   // Carga de historial
@@ -1029,6 +794,11 @@
     return raw.chats && typeof raw.chats === 'object' ? { at: raw.at || 0, chats: raw.chats } : { at: 0, chats: raw };
   }
 
+  /** Datos para el panel en modo carpeta (chats y cierre); el puente los reenvia por un puerto. */
+  function postData(payload) {
+    window.postMessage({ source: SRC_PAGE, type: 'data', payload }, location.origin);
+  }
+
   /** Envia el registro de la ultima exportacion al puente, que lo guarda en la extension. */
   function saveLastRun(data) {
     window.postMessage({ source: SRC_PAGE, type: 'lastRun', data }, location.origin);
@@ -1161,7 +931,9 @@
 
   async function exportLoop(opts, formats) {
     const zip = new ZipWriter();
-    const combined = formats.has('csv') ? new DeflateSink() : null;
+    // Destino "carpeta": los mensajes se envian al panel, que escribe y actualiza los archivos.
+    const toFolder = opts.destination === 'folder';
+    const combined = formats.has('csv') && !toFolder ? new DeflateSink() : null;
     const exportedAtUnix = Math.floor(Date.now() / 1000);
     const exportedAt = isoLocal(exportedAtUnix);
     const last = normalizeLastRun(opts.lastRun);
@@ -1169,6 +941,7 @@
     const newLast = { at: Math.floor(Date.now() / 1000), chats: { ...last.chats } };
     const index = [];
     let meJid = '';
+    let sentDone = false;
 
     try {
       if (combined) await combined.write(CSV_HEADER_BYTES);
@@ -1257,7 +1030,13 @@
         entry.last_message = lastMsg ? lastMsg.datetime : null;
         if (lastMsg && !entry.error) newLast.chats[id] = Math.max(newLast.chats[id] || 0, lastMsg.timestamp);
 
-        if (normalized.length || !opts.onlyNew) {
+        if (toFolder) {
+          // Bloques acotados: cada mensaje al panel viaja serializado y tiene limite de tamano.
+          const CHUNK = 2000;
+          for (let k = 0; k < normalized.length; k += CHUNK) {
+            postData({ kind: 'chat', id, base, info, messages: normalized.slice(k, k + CHUNK), last: k + CHUNK >= normalized.length });
+          }
+        } else if (normalized.length || !opts.onlyNew) {
           try {
             if (formats.has('json')) {
               entry.files.json = `json/${base}.json`;
@@ -1269,14 +1048,14 @@
             if (formats.has('csv')) {
               entry.files.csv = `csv/${base}.csv`;
               let rows = '';
-              for (const m of normalized) rows += messageCsvRow(info, m);
+              for (const m of normalized) rows += F.messageCsvRow(info, m);
               const bytes = encoder.encode(rows);
               await zip.add(entry.files.csv, [CSV_HEADER_BYTES, bytes]);
               await combined.write(bytes);
             }
             if (formats.has('txt')) {
               entry.files.txt = `txt/${base}.txt`;
-              await zip.add(entry.files.txt, transcript(info, normalized, exportedAtUnix));
+              await zip.add(entry.files.txt, F.transcript(info, normalized, exportedAtUnix, T.lang));
             }
           } catch (e) {
             // Un chat que no se puede escribir (p. ej. demasiado grande) no detiene a los demas.
@@ -1312,9 +1091,29 @@
       const failed = settled.find((r) => r.status === 'rejected');
       if (failed) throw failed.reason;
 
+      const finalIndex = index.filter(Boolean);
+      if (toFolder) {
+        postData({
+          kind: 'done',
+          complete: !run.cancelRequested,
+          index: finalIndex,
+          newLast,
+          exportedAtUnix,
+          account: meJid || null,
+          options: { ...opts, formats: [...formats] },
+        });
+        sentDone = true;
+        Object.assign(run, {
+          status: run.cancelRequested ? 'cancelled' : 'done',
+          error: run.cancelRequested ? T.cancelledByUser : '',
+          phase: '',
+          fileName: opts.folderLabel || '',
+          fileSize: 0,
+        });
+        return;
+      }
       run.phase = 'zipping';
       emit(true);
-      const finalIndex = index.filter(Boolean);
       if (combined) zip.addPrepared(T.allCsv, await combined.close());
       await zip.add(
         'index.json',
@@ -1333,7 +1132,7 @@
           2
         )
       );
-      await zip.add(T.readmeName, readme(formats));
+      await zip.add(T.readmeName, F.readme(formats, T.lang));
 
       const fileName = `whatsapp-export-${stamp()}${run.cancelRequested ? '-parcial' : ''}.zip`;
       const blob = zip.finish();
@@ -1350,7 +1149,9 @@
       run.status = 'error';
       run.error = e.message || String(e);
       const partial = index.filter(Boolean);
-      if (partial.length) {
+      if (toFolder) {
+        if (!sentDone) postData({ kind: 'done', complete: false, error: run.error, index: partial, exportedAtUnix });
+      } else if (partial.length) {
         try {
           await zip.add('index.json', JSON.stringify({ complete: false, error: run.error, chats: partial }, null, 2));
           const fileName = `whatsapp-export-${stamp()}-parcial.zip`;
@@ -1370,9 +1171,6 @@
     }
   }
 
-  function readme(formats) {
-    return T.readme(formats).join('\r\n');
-  }
 
   // ------------------------------------------------------------------
   // Mensajeria con la extension (RPC via window.postMessage)
@@ -1409,6 +1207,6 @@
     cancel: requestCancel,
     getState: publicState,
     listChats,
-    _internals: { ZipWriter, DeflateSink, crc32Update, csvRow, messageCsvRow, slug, wid, isoLocal, normalizeMessage, transcript, MODULES },
+    _internals: { ZipWriter, DeflateSink, crc32Update, csvRow: F.csvRow, messageCsvRow: F.messageCsvRow, slug, wid, isoLocal, normalizeMessage, transcript: F.transcript, MODULES },
   };
 })();

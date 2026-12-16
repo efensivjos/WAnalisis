@@ -185,7 +185,7 @@ try {
   assert.ok(await panel.locator('#tooltip').isHidden(), 'y no abre el tooltip');
   await panel.click('.cell:has(#includeGroups) .cell-title > span');
   assert.equal(await panel.locator('#includeGroups').isChecked(), true);
-  assert.equal(await panel.locator('.info').count(), 12, 'tooltips en cada opcion');
+  assert.equal(await panel.locator('.info').count(), 13, 'tooltips en cada opcion');
 
   await panel.click('#scope label:has(input[value="group"])');
   assert.equal(await panel.locator('.row').count(), 1);
@@ -573,6 +573,95 @@ try {
   assert.match(partial.suggestedFilename(), /-parcial\.zip$/);
   await panel.waitForSelector('#view-done:not([hidden])');
   assert.equal(await panel.textContent('#d-title'), 'Exportación cancelada');
+
+  // ---------- Destino carpeta: archivos descomprimidos que se actualizan ----------
+  // El selector de carpetas del sistema no se puede manejar en la prueba: se sustituye por una
+  // carpeta privada del navegador (OPFS), que usa la misma API de archivos.
+  const readFolder = () =>
+    panel.evaluate(async () => {
+      const out = {};
+      const walk = async (dir, prefix) => {
+        for await (const [name, h] of dir.entries()) {
+          if (h.kind === 'directory') await walk(h, `${prefix}${name}/`);
+          else out[`${prefix}${name}`] = await (await h.getFile()).text();
+        }
+      };
+      const root = await (await navigator.storage.getDirectory()).getDirectoryHandle('Proyectos Claude');
+      await walk(await root.getDirectoryHandle('WhatsApp'), '');
+      return out;
+    });
+  let folderDownloads = 0;
+  wa.on('download', () => folderDownloads++);
+  await panel.click('#primary'); // Nueva exportacion
+  await panel.waitForSelector('#view-select:not([hidden])');
+  await panel.evaluate(() => {
+    window.showDirectoryPicker = async () => (await navigator.storage.getDirectory()).getDirectoryHandle('Proyectos Claude', { create: true });
+  });
+  await panel.selectOption('#dest', 'folder');
+  assert.equal(await panel.textContent('#primary'), 'Elige una carpeta');
+  assert.equal(await panel.textContent('#choose-folder'), 'Elegir carpeta');
+  await panel.click('#choose-folder');
+  await panel.waitForFunction(() => document.querySelector('#choose-folder').textContent === 'Proyectos Claude');
+  assert.match(await panel.textContent('#folder-note'), /Proyectos Claude\/WhatsApp/);
+  await panel.selectOption('#period', 'all');
+  await panel.click('label.capsule:has(input[value="csv"])'); // CSV activado
+  await openSheet(panel);
+  await panel.click('#speed label:has(input[value="fast"])');
+  await closeSheet(panel);
+  assert.equal(await panel.textContent('#primary'), 'Exportar 4 chats');
+  await shot(panel, '9-carpeta');
+  await panel.click('#primary');
+  await panel.waitForSelector('#view-done:not([hidden])', { timeout: 120000 });
+  assert.equal(await panel.textContent('#d-title'), 'Exportación lista');
+  assert.equal(await panel.textContent('#d-sub'), 'Los archivos se actualizaron en la carpeta.');
+  assert.equal(await panel.textContent('#d-file'), 'Proyectos Claude/WhatsApp');
+  assert.match(await panel.textContent('#next-step'), /Proyectos Claude\/WhatsApp/);
+  await shot(panel, '10-carpeta-lista');
+  const fs1 = await readFolder();
+  console.log('Carpeta:', Object.keys(fs1).sort());
+  const idxF1 = JSON.parse(fs1['index.json']);
+  assert.equal(idxF1.chat_count, 4);
+  const anaF1 = idxF1.chats.find((c) => c.name === 'Ana López');
+  const anaJson1 = JSON.parse(fs1[anaF1.files.json]);
+  assert.ok(anaJson1.messages.length > 200, 'historial completo de Ana en la carpeta');
+  assert.ok(fs1[anaF1.files.txt] && fs1[anaF1.files.csv], 'TXT y CSV junto al JSON');
+  assert.equal(anaF1.files.json, 'json/Ana Lopez__5215511111111.json', 'nombre de archivo sin acentos');
+  assert.equal(anaJson1.chat.name, 'Ana López', 'el nombre real queda dentro del archivo');
+  const allF1 = parseCsv(fs1['todos_los_mensajes.csv'].replace(/^﻿/, ''));
+  assert.equal(allF1.length - 1, idxF1.message_count, 'CSV combinado con todos los mensajes');
+  assert.ok('LEEME.txt' in fs1);
+  assert.equal(folderDownloads, 0, 'sin descargas: todo va a la carpeta');
+
+  // Segunda exportacion con "Solo lo nuevo": agrega el mensaje sin perder el historial.
+  await wa.evaluate(() => window.__mock.addNewAnaMessage());
+  await panel.click('#primary'); // Nueva exportacion
+  await panel.waitForSelector('#view-select:not([hidden])');
+  await panel.selectOption('#period', 'new');
+  await panel.click('#primary');
+  await panel.waitForSelector('#view-done:not([hidden])', { timeout: 120000 });
+  assert.equal(await panel.textContent('#d-size'), '1 chat actualizado, 1 mensaje nuevo');
+  const fs2 = await readFolder();
+  const idxF2 = JSON.parse(fs2['index.json']);
+  assert.equal(idxF2.chat_count, 4, 'el indice conserva los chats anteriores');
+  const anaJson2 = JSON.parse(fs2[anaF1.files.json]);
+  assert.equal(anaJson2.messages.length, anaJson1.messages.length + 1, 'se agrega, no se reemplaza');
+  assert.equal(new Set(anaJson2.messages.map((m) => m.id)).size, anaJson2.messages.length, 'sin duplicados');
+  assert.equal(parseCsv(fs2['todos_los_mensajes.csv'].replace(/^﻿/, '')).length - 1, idxF1.message_count + 1);
+  assert.equal(folderDownloads, 0);
+
+  // Volver a ZIP y a las opciones que espera el resto de la prueba.
+  await panel.click('#primary');
+  await panel.waitForSelector('#view-select:not([hidden])');
+  await panel.selectOption('#dest', 'zip');
+  await panel.click('label.capsule:has(input[value="csv"])');
+  await openSheet(panel);
+  await panel.click('#speed label:has(input[value="careful"])');
+  await closeSheet(panel);
+  await panel.selectOption('#period', 'all');
+  const dlBack = wa.waitForEvent('download');
+  await panel.click('#primary');
+  await dlBack;
+  await panel.waitForSelector('#view-done:not([hidden])');
 
   // ---------- Sin rastros en el almacenamiento de WhatsApp Web ----------
   assert.deepEqual(await wa.evaluate(() => Object.keys(localStorage).filter((k) => k.includes('wa-export'))), []);

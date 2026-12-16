@@ -162,7 +162,7 @@
       const c = chats.find((x) => x.id._serialized === jid);
       return c._all().filter((m) => m.t >= ts && m.type === 'chat').length;
     },
-    addNewAnaMessage() { ana._push(makeMsg(ANA, 0, { t: NOW + 60, body: 'Mensaje nuevo despues de exportar' }, true)); },
+    addNewAnaMessage() { this._extra = (this._extra || 0) + 1; ana._push(makeMsg(ANA, 0, { t: NOW + 59 + this._extra, body: 'Mensaje nuevo despues de exportar' }, true)); },
   };
 })();
 </script>

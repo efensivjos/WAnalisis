@@ -75,8 +75,8 @@ En `chrome://extensions`, presiona **Quitar** en la tarjeta de WAnalisis. Esto b
 
 `npm run package` imprime la huella SHA-256 del ZIP, y el resultado es reproducible: el mismo código siempre da la misma huella. Quien reciba el archivo puede compararla para confirmar que no fue modificado:
 
-- Windows: `certutil -hashfile wanalisis-extension-v2.4.4.zip SHA256`
-- Mac o Linux: `shasum -a 256 wanalisis-extension-v2.4.4.zip`
+- Windows: `certutil -hashfile wanalisis-extension-v2.5.0.zip SHA256`
+- Mac o Linux: `shasum -a 256 wanalisis-extension-v2.5.0.zip`
 
 ## Uso
 
@@ -102,6 +102,7 @@ Cada opción tiene un ícono de información (ⓘ): pasa el mouse o haz clic sob
 | Dónde | Opción | Efecto |
 | --- | --- | --- |
 | Configuración | Idioma | Inglés (por defecto) o español. Cambia el panel, el indicador en WhatsApp Web y los textos legibles de la exportación. |
+| Configuración | Destino | **ZIP en Descargas** (un archivo por exportación) o **Carpeta**: los archivos se guardan descomprimidos en una carpeta que eliges una vez y se actualizan en cada exportación. Ver [Exportar directo a una carpeta](#exportar-directo-a-una-carpeta). |
 | Configuración | Formato | JSON (por defecto), TXT (transcripción compacta) y CSV (tabla). Puedes elegir varios. |
 | Configuración | Periodo | Qué mensajes se exportan de cada chat: todo el historial, desde una fecha, o solo lo nuevo desde la última exportación completa. En "Solo lo nuevo", un chat que no estaba en la exportación anterior se exporta desde la fecha de esa exportación. |
 | Filtros | Incluir grupos | Encendido: chats individuales y grupos. Apagado: solo chats individuales. |
@@ -118,6 +119,31 @@ Las opciones se recuerdan entre sesiones.
 
 - En el panel y en las transcripciones TXT: día/mes/año y hora de 24 h en español (`22/10/2026 14:05`); mes/día/año y hora de 12 h en inglés (`10/22/2026 2:05 PM`).
 - En JSON y CSV se usa siempre el estándar ISO 8601 (`2026-10-22T14:05:00-06:00`), que se ordena bien en Excel y no es ambiguo para Claude.
+
+## Exportar directo a una carpeta
+
+En vez de descargar un ZIP y descomprimirlo, la extensión puede escribir los archivos directamente en una carpeta de tu computadora, por ejemplo la carpeta de proyectos de Claude en tu escritorio. Así Claude (en un proyecto o una sesión de Claude Code que use esa carpeta) siempre tiene las conversaciones al día, sin pasos manuales.
+
+1. En **Configuración**, cambia **Destino** a **Carpeta**.
+2. Toca **Elegir carpeta** y selecciona la carpeta. La extensión la recuerda.
+3. Exporta como siempre. Si Chrome pregunta si la extensión puede editar archivos en esa carpeta, permítelo (puede pedirlo una vez por sesión del navegador).
+
+Cómo queda la carpeta:
+
+```
+<tu carpeta>/WhatsApp/
+  index.json                 Todos los chats exportados alguna vez, con conteos y fechas
+  json/<chat>__<id>.json     Historial de cada chat (siempre se guarda: es la base para actualizar)
+  txt/<chat>__<id>.txt       Transcripción (si elegiste TXT o ya existía)
+  csv/<chat>__<id>.csv       Tabla por chat (si elegiste CSV o ya existía)
+  all_messages.csv           Todos los mensajes (todos_los_mensajes.csv en español)
+  README.txt                 Descripción de campos (LEEME.txt en español)
+```
+
+- **Se agrega, no se reemplaza:** cada exportación suma los mensajes nuevos a los archivos de cada chat y no borra nada. Con **Solo lo nuevo**, la carpeta queda completa y al día en segundos.
+- **Nombres de archivo sin acentos ni emojis** ("Ana Lopez__….json"), para que cualquier sistema y herramienta los maneje. El nombre real del chat está dentro de cada archivo. Un chat renombrado conserva su archivo.
+- **Deja el panel abierto mientras exporta:** el panel es quien escribe en la carpeta. Si lo cierras a mitad de camino, la exportación se cancela y la carpeta conserva lo que ya tenía.
+- **Privacidad:** la extensión solo puede escribir en la carpeta que elegiste, y no necesita permisos nuevos en Chrome.
 
 ## Contenido del ZIP
 
@@ -182,6 +208,7 @@ Todo el proceso ocurre en la computadora de quien instala la extensión. No hay 
 | Aislada | No escucha mensajes de otras extensiones ni de sitios web: cualquier intento recibe "Could not establish connection". Tampoco expone archivos a páginas web. |
 | Sin rastros en WhatsApp | El registro de la última exportación (ids de chat y fechas) vive en `chrome.storage.local` de la extensión, que es local y no se sincroniza. No escribe nada en el almacenamiento de WhatsApp Web ni en la consola, cuyos mensajes WhatsApp Web podría incluir en sus reportes de errores. |
 | El ZIP no sale de tu equipo | Se arma en memoria y se guarda con la descarga normal de Chrome. |
+| Carpeta solo donde tú digas | En el modo carpeta, la extensión escribe únicamente dentro de la carpeta que elegiste (subcarpeta `WhatsApp`), con el permiso que Chrome te pide confirmar. |
 
 ### Cómo verificarlo
 
@@ -232,7 +259,7 @@ Detalles de eficiencia:
 
 ## Pruebas
 
-La prueba end-to-end carga la extensión real en Chromium, simula WhatsApp Web interceptando `https://web.whatsapp.com/`, maneja el panel lateral como lo haría una persona y valida cada ZIP: conteos (incluye un chat de 20 000 mensajes), orden, ausencia de duplicados, formato TXT, CSV con comas y saltos de línea, ids con formato nuevo `$1`, firma antigua de `loadEarlierMsgs`, modo incremental, selección manual, filtros de grupos y de fecha del último mensaje, cancelación con descarga parcial y persistencia de opciones. Durante todo el flujo registra cada solicitud de red y falla si aparece alguna, y verifica que no quede ningún rastro en el almacenamiento de WhatsApp Web. Antes corre la auditoría estática de privacidad.
+La prueba end-to-end carga la extensión real en Chromium, simula WhatsApp Web interceptando `https://web.whatsapp.com/`, maneja el panel lateral como lo haría una persona y valida cada ZIP: conteos (incluye un chat de 20 000 mensajes), orden, ausencia de duplicados, formato TXT, CSV con comas y saltos de línea, ids con formato nuevo `$1`, firma antigua de `loadEarlierMsgs`, modo incremental, selección manual, filtros de grupos y de fecha del último mensaje, cancelación con descarga parcial y persistencia de opciones, además del modo carpeta (escritura, actualización sin duplicados y sin descargas). Durante todo el flujo registra cada solicitud de red y falla si aparece alguna, y verifica que no quede ningún rastro en el almacenamiento de WhatsApp Web. Antes corre la auditoría estática de privacidad.
 
 ```bash
 npm install

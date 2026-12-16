@@ -22,6 +22,23 @@
   }
   let seq = 0;
 
+  // Canal de datos para el modo carpeta: el panel abre un puerto y recibe los mensajes de cada
+  // chat para escribirlos en la carpeta elegida. Si el panel se cierra a mitad de una exportacion
+  // a carpeta, se cancela: nadie quedaria escribiendo los archivos.
+  let dataPort = null;
+  let folderExportActive = false;
+  const cancelExport = () =>
+    window.postMessage({ source: SRC_EXT, type: 'rpc', id: 0, method: 'cancel', params: null }, location.origin);
+
+  chrome.runtime.onConnect.addListener((port) => {
+    if (port.name !== 'wa-export-data') return;
+    dataPort = port;
+    port.onDisconnect.addListener(() => {
+      if (dataPort === port) dataPort = null;
+      if (folderExportActive) cancelExport();
+    });
+  });
+
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (!msg || msg.target !== 'wa-export') return false;
     const id = ++seq;
@@ -48,6 +65,14 @@
       chrome.runtime.sendMessage({ target: 'wa-export-panel', state: e.data.state }).catch(() => {});
     } else if (e.data.type === 'lastRun') {
       saveLastRun(e.data.data);
+    } else if (e.data.type === 'data') {
+      const payload = e.data.payload;
+      folderExportActive = payload?.kind !== 'done';
+      if (dataPort) {
+        dataPort.postMessage(payload);
+      } else if (folderExportActive) {
+        cancelExport();
+      }
     }
   });
 })();
